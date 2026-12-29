@@ -1,6 +1,6 @@
 # Restructure of Analyzing Violent Crime Rates: design
 
-Date: 2026-12-30. Branch: `restructure`. Status: waiting for the owner's approval.
+Date: 2026-12-30. Branch: `restructure`. Status: approved by the owner on 2026-12-30, with the removal list and the push.
 
 Items marked **(my call)** were decided by Claude while writing, not by the owner.
 
@@ -227,7 +227,7 @@ On the cluster, a new rstan next to the old RcppParallel there did not load. The
 
 Rules on the cluster: everything stays in `~/nobackup/Analyzing-Violent-Crime-Rates`. **Nothing of the owner's thesis is touched**:
 not its folder, not its environments, not its jobs. The branch `restructure` is committed and pushed before the first job, as
-in the thesis project, so that the recorded commit exists on GitHub **(needs the owner's approval)**.
+in the thesis project, so that the recorded commit exists on GitHub **(approved)**.
 
 Time: sampling the six saved models took 80 minutes on the laptop (slowest chain, added up). All 16 runs are estimated at
 4 to 6 hours of sampling in total; the report needed 12 hours for the zero-one-inflated model alone. A small fit of every
@@ -254,7 +254,7 @@ Moved with `git mv`, or added again from the 46 untracked files, which are all i
 
 `archive/README.md` lists the files and the errors above.
 
-Removed from the current tree, in a commit of its own near the end **(needs the owner's approval)**: the 42 `.rds` files in `output/models/` (315 MB, they stay in
+Removed from the current tree, in a commit of its own near the end **(approved)**: the 42 `.rds` files in `output/models/` (315 MB, they stay in
 the history); the second copies of the raw data in `data/`; `BayesianAnalysis.Rproj`; empty `.gitkeep` folders. `.Rhistory`
 stays on the laptop, but git no longer tracks it. Before that, the Stan code and data of the saved models are extracted as
 small text files: they are the reference of the regression tests.
