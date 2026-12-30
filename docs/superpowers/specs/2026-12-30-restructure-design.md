@@ -61,9 +61,11 @@ Checked on 2026-12-30 with throwaway base R scripts on the files in the reposito
 
 **In the analysis itself**
 
-4. **Six communities have wrong coordinates**: Los Altos (540 km off), Cypress (520), Seaside (445), Corcoran (301, has
+4. **Six communities have wrong coordinates**: Los Altos (536 km off), Cypress (527), Seaside (442), Corcoran (304, has
    those of Concord), Thousand Oaks (76, those of Temple City), Moorpark (58).
-5. **The spatial effect of the spline model is switched off** by its prior, Exp(500): the posterior SDs are 0.002. The knots
+5. **The spatial effect of the spline model is held small** by its prior, Exp(500): in the saved fit it has an SD of 0.12 on the
+   logit scale, against 1.03 for the five predictors. (Corrected on 2026-12-30: an earlier version said "switched off", because
+   the posterior SDs are 0.002. They belong to basis columns with values up to 200, so the effect is small, but not zero.) The knots
    at the quartiles are ignored, because their names do not match the variables; mgcv uses its default of 10 knots. With
    the right names it would stop, because three knots do not fit this default.
 6. **The two spatial models have different priors** for the coefficients and the precision, so their comparison mixes
@@ -176,9 +178,14 @@ shown if at least one of the first two is shown. Because these are two chances, 
 | Coefficients, California | N(0, 1) splines, N(0, 2) process | N(0, 2) in all three |
 | Precision, California | Gamma(4, 0.5), Gamma(2, 0.4) | Gamma(2, 0.1) in all three, as for the US |
 | Coefficients of precision, `zoi`, `coi` | N(0, 4) | N(0, 2) |
-| SD of the splines | Exp(500) | Exp(1) |
+| SD of the splines | Exp(500) | Exp(100), see below |
 | SD of the process | Exp(8) | Exp(1) |
 | Length scale | inverse gamma (1.494, 0.057), the brms default; Exp(2) in the text | inverse gamma (1.256, 0.258) in 100 km: 1 % below 5 km, 1 % above 900 km |
+
+The prior for the SD of the splines was Exp(1) in the approved version and was changed on 2026-12-30, before any model was fitted. The
+basis columns are large, so Exp(1) allows effects of a hundred logits: 91 % of the simulated community means were below 0.01 or above
+0.99. Exp(100) gives the splines about the same prior size as the Gaussian process (SD of the linear predictor 1.7 and 1.8), so that the
+comparison of the two does not mix priors with the spatial part.
 
 5 km is the median distance to the nearest community, 900 km the extent of the state. The length-scale prior is set for the
 single parameter, and `gp(..., scale = FALSE)` keeps the unit of 100 km. A test compares the priors in the Stan code with
