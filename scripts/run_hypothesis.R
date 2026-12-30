@@ -63,11 +63,12 @@ run_steps <- function(steps) {
 compare <- function(plan, out_dir) {
   record <- compare_plan(plan, out_dir)
   save_figure(plot_differences(record$comparisons), file.path(out_dir, "differences.png"))
+  results <- comparison_result(record$comparisons)
   for (i in seq_len(nrow(record$comparisons))) {
     row <- record$comparisons[i, ]
     cat(sprintf("%s - %s: %.1f (SE %.1f), %s %% interval %.1f to %.1f, factor %.3f, %s\n",
                 row$better, row$than, row$difference, row$se, format(100 * row$interval), row$low, row$high,
-                row$factor, if (row$marked) "not reliable" else if (row$shown) "shown" else "not shown"))
+                row$factor, results[i]))
   }
   cat("Statement ", if (!record$statement_shown) "not ", "shown: ", record$statement, "\n", sep = "")
 }

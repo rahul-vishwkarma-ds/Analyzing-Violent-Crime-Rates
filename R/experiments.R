@@ -296,16 +296,29 @@ evaluate_into <- function(run, cores, files, score) {
   open_run(run$folder)
 }
 
-# As soon as one corrected run has too many high Pareto k for refits, all of them need fold scores: the runs
-# of one plan are compared with the same kind of score.
+# As soon as one corrected run has too many high Pareto k for refits, or has fold scores already, all of them
+# need fold scores: the runs of one plan are compared with the same kind of score.
 stop_if_folds_missing <- function(plan, runs, out_dir) {
   many <- Filter(function(run) run$metrics$needs_kfold, runs)
   missing <- Filter(function(run) is.null(run$metrics_kfold), runs)
-  if (length(many) == 0 || length(missing) == 0) return(invisible())
-  labels <- function(runs) paste(vapply(runs, `[[`, "", "label"), collapse = ", ")
-  stop("too many high Pareto k for refits in ", labels(many), ": all corrected runs need the scores of a ",
-       "cross-validation; they are missing for ", labels(missing), ". Run: ",
+  with_folds <- runs[setdiff(names(runs), names(missing))]
+  if (length(missing) == 0 || length(many) + length(with_folds) == 0) return(invisible())
+  reason <- if (length(many) > 0) {
+    paste("too many high Pareto k for refits in", toString(names(many)))
+  } else {
+    paste("fold scores in", toString(names(with_folds)))
+  }
+  stop(reason, ": all corrected runs need the scores of a cross-validation; they are missing for ",
+       toString(names(missing)), ". Run: ",
        hypothesis_command(plan$folder, out_option(plan, out_dir), "--kfold"))
+}
+
+# What each row of `comparisons` says, those of comparison.json, as a factor with the levels RESULTS. `shown`
+# alone also holds for a first model that is shown to be worse.
+RESULTS <- c("shown better", "shown worse", "not shown", "marked, not reliable")
+comparison_result <- function(comparisons) {
+  number <- ifelse(comparisons$marked, 4, ifelse(!comparisons$shown, 3, ifelse(comparisons$low > 0, 1, 2)))
+  factor(RESULTS[number], levels = RESULTS)
 }
 
 # The arguments that name the folder of the runs, if it is not that of the plan

@@ -108,7 +108,10 @@ test_that("--compare writes the record and the figure, and prints what decides",
   }
   printed <- capture.output(run_hypothesis(c(california$folder, "--out", out, "--compare")))
   expect_true(read_record(file.path(out, "comparison.json"))$statement_shown)
-  expect_match(printed, "r02_splines - r01_no_location", fixed = TRUE, all = FALSE)
+  result <- function(pair) sub("^.*, ", "", grep(paste0("^", pair, ":"), printed, value = TRUE))
+  expect_equal(result("r02_splines - r01_no_location"), "shown better")
+  expect_equal(result("r03_gaussian_process - r02_splines"), "shown worse")
+  expect_equal(result("r03_gaussian_process - r01_no_location"), "not shown")
   expect_match(printed, "Statement shown", all = FALSE)
   expect_gt(file.size(file.path(out, "differences.png")), 5000)
   # it is about the whole plan

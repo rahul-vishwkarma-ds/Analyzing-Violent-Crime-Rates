@@ -2,6 +2,7 @@
 # where a fit is needed, simulated draws take its place. test-fitting.R has the real ones.
 #   Rscript -e 'pkgload::load_all(quiet = TRUE); testthat::test_file("tests/testthat/test-experiments.R")'
 
+keep_data_in_memory()
 plan_folder <- function(name) file.path(read_settings("paths")$experiments_dir, name)
 us <- read_plan(plan_folder("01_us_models"))
 california <- read_plan(plan_folder("02_california_location"))
@@ -466,6 +467,12 @@ test_that("as soon as one corrected run needs folds, all corrected runs do", {
   record <- compare_plan(california, evaluated_plan(r03_gaussian_process = many, folds = folds))
   expect_equal(record$comparisons$scores, rep("kfold", 3))
   expect_equal(record$comparisons$difference, c(30, 60, 30))
+  # one corrected run with folds is enough, even if none needs them: a plan has one kind of score
+  out <- evaluated_plan(folds = folds[2])
+  expect_error(compare_plan(california, out), paste0(
+    "fold scores in r02_splines: .*missing for r01_no_location, r03_gaussian_process. Run: .*--out ", out,
+    " --kfold"))
+  expect_equal(compare_plan(california, evaluated_plan(folds = folds))$comparisons$scores, rep("kfold", 3))
   # the report's runs trigger nothing
   expect_no_error(compare_plan(california, evaluated_plan(r05_report_gaussian_process = many)))
 })
