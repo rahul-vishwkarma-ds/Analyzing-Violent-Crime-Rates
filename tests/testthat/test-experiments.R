@@ -218,6 +218,10 @@ test_that("fitting again replaces the files of an unfinished run and stops at a 
   dir.create(file.path(run$folder, "evaluation"))
   for (file in c("metrics.json", "residuals.png")) writeLines("{}", file.path(run$folder, "evaluation", file))
   for (file in run$paths[c("pointwise", "pointwise_kfold")]) writeLines("rate", file)
+  for (folder in run$paths[c("saved_refits", "saved_folds")]) {
+    dir.create(folder)
+    writeLines("a refit", file.path(folder, "without_1.rds"))
+  }
   expect_true(is_evaluated(open_run(run$folder)))
   writeLines("wrong", run$paths$diagnostics)
   file.remove(run$paths$info)

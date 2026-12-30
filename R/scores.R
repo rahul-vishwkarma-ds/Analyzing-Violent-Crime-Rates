@@ -161,19 +161,19 @@ check_same_data <- function(fit, spec) {
   if (!same) stop("the fit was made with other data than its settings give now")
 }
 
-# Leave-one-out scores of all communities by importance sampling, with all draws of the fit
-importance_scores <- function(fit, spec, evaluation, cores) {
+# Leave-one-out scores of all communities by importance sampling, with all draws of the fit. To save memory
+# they are calculated in blocks of `block` communities; 2 million numbers per matrix are 16 MB.
+importance_scores <- function(fit, spec, evaluation, cores, block = max(1, floor(2e6 / brms::ndraws(fit)))) {
   prepared <- brms::prepare_predictions(fit)
   chains <- brms::nchains(fit)
   chain_id <- rep(seq_len(chains), each = prepared$ndraws / chains)
   rows <- seq_len(nrow(spec$data))
-  # 2 million numbers per matrix are 16 MB. A Gaussian process gives its effects only for all rows together.
-  size <- max(1, floor(2e6 / prepared$ndraws))
-  whole <- length(prepared$dpars$mu$gp) > 0
-  blocks <- if (whole) list(rows) else split(rows, ceiling(rows / size))
-  scores <- withr::with_seed(rstan::get_seed(fit$fit), lapply(blocks, function(block) {
-    leave_one_out(parameter_draws(prepared, if (!whole) block), spec$data$published_rate[block],
-                  spec$data$rate[block], chain_id, evaluation$interval, cores)
+  # brms gives the effects of a Gaussian process only for all rows together
+  whole <- spec$settings$location == "gaussian_process"
+  blocks <- if (whole) list(rows) else split(rows, ceiling(rows / block))
+  scores <- withr::with_seed(rstan::get_seed(fit$fit), lapply(blocks, function(these) {
+    leave_one_out(parameter_draws(prepared, if (!whole) these), spec$data$published_rate[these],
+                  spec$data$rate[these], chain_id, evaluation$interval, cores)
   }))
   do.call(rbind, unname(scores))
 }
@@ -181,8 +181,8 @@ importance_scores <- function(fit, spec, evaluation, cores) {
 # The rows with a Pareto k above the limit, or without one: the weights cannot be trusted there
 high_k <- function(scores, limit) which(is.na(scores$pareto_k) | scores$pareto_k > limit)
 
-# Sample the model again without the communities `out`, with the settings `sampling`, and score them
-refit_without <- function(fit, spec, out, evaluation, sampling) {
+# Sample the model again without the communities `out`, with the settings `sampling`
+sample_without <- function(fit, spec, out, sampling) {
   old <- options(warn = 1)   # as in fit_model(): the log has to show the warnings of Stan
   on.exit(options(old))
   # the Stan code, and so the priors, are those of the fit
@@ -191,38 +191,101 @@ refit_without <- function(fit, spec, out, evaluation, sampling) {
     iter = sampling$iter, warmup = sampling$warmup, seed = sampling$seed, refresh = 0,
     control = list(adapt_delta = sampling$adapt_delta, max_treedepth = sampling$max_treedepth))
   stop_if_chains_missing(refit, sampling$chains)
-  # A state without any other community gets its effects from the distribution of the states. The random
-  # numbers differ from refit to refit, but are the same if it is repeated.
-  scores <- withr::with_seed(sampling$seed + out[1], {
+  refit
+}
+
+# The scores of the communities `out` by a refit without them. A state without any other community gets its
+# effects from the distribution of the states: the random numbers differ from refit to refit, but are the same
+# if it is repeated.
+score_left_out <- function(refit, spec, out, evaluation, seed) {
+  withr::with_seed(seed + out[1], {
     prepared <- brms::prepare_predictions(refit, newdata = spec$data[out, ], allow_new_levels = TRUE,
                                           sample_new_levels = "gaussian")
     left_out(parameter_draws(prepared), spec$data$published_rate[out], spec$data$rate[out],
              evaluation$interval)
   })
-  check <- diagnose(refit, evaluation)
+}
+
+# Refit without the communities `out`. Like a run of a plan, it gets one second attempt, with the settings
+# second_... of section evaluation, if its Rhat is too high or a transition diverged. A small ESS is no
+# reason: a score is one mean over thousands of draws. Returns `scores`, with the number of the `row`, and
+# `record`, one row about the attempt that is used and why there was a second one.
+refit_without <- function(fit, spec, out, evaluation, sampling) {
+  started <- Sys.time()
+  attempt <- function(settings) {
+    refit <- sample_without(fit, spec, out, settings)
+    check <- diagnose(refit, evaluation)
+    list(refit = refit, check = check,
+         converged = isTRUE(check$max_rhat <= evaluation$rhat_max) && check$divergent == 0)
+  }
+  used <- attempt(sampling)
+  first <- list(max_rhat = NA, divergent = NA)
+  if (!used$converged) {
+    first <- used$check
+    used <- NULL   # two of them at the same time need not fit into the memory
+    second <- list(iter = evaluation$second_iter, warmup = evaluation$second_warmup,
+                   adapt_delta = evaluation$second_adapt_delta)
+    used <- attempt(utils::modifyList(unclass(sampling), second))
+  }
+  scores <- score_left_out(used$refit, spec, out, evaluation, sampling$seed)
   list(scores = data.frame(row = out, scores),
-       converged = isTRUE(check$max_rhat <= evaluation$rhat_max) && check$divergent == 0)
+       record = data.frame(attempt = if (is.na(first$divergent)) 1 else 2,
+                           max_rhat = used$check$max_rhat, min_bulk_ess = used$check$min_bulk_ess,
+                           divergent = used$check$divergent,
+                           first_max_rhat = first$max_rhat, first_divergent = first$divergent,
+                           seconds = round(as.numeric(Sys.time() - started, units = "secs"), 1),
+                           converged = used$converged))
+}
+
+# Calls make(), unless `file` holds its result for the same `key` already. The file appears under its name
+# only when it is complete, so that a job that is killed leaves no half of one.
+saved_or_made <- function(file, key, make) {
+  if (file.exists(file)) {
+    saved <- readRDS(file)
+    if (identical(saved$key, key)) return(saved$result)
+  }
+  result <- make()
+  unfinished <- paste0(file, ".part")
+  saveRDS(list(key = key, result = result), unfinished)
+  file.rename(unfinished, file)
+  result
 }
 
 # One refit for each element of `groups`, the rows to leave out; as many at the same time as there are `cores`
-# for all their chains. Returns `scores`, with the number of the `row`, and how many have `not_converged`.
-refits_without <- function(fit, spec, groups, evaluation, sampling, cores) {
+# for all their chains. The names of `groups` say in the record who was left out. Every finished refit is
+# saved in the folder `save_in`, and used if the evaluation is started again with the same settings. If a
+# refit fails, the others are finished and saved before the error. Returns the `scores` of all refits and
+# their `record`, a data frame with a row per refit.
+refits_without <- function(fit, spec, groups, evaluation, sampling, cores, save_in) {
+  dir.create(save_in, recursive = TRUE, showWarnings = FALSE)
+  # what a result depends on, apart from the model: that is the same for all evaluations of a run folder
+  relevant <- c("rhat_max", "interval", "second_iter", "second_warmup", "second_adapt_delta")
+  settings <- c(unclass(sampling)[names(sampling)], unclass(evaluation)[relevant])
   # The compiled model in a fit.rds need not work on another computer. So it is compiled here, once for all.
   fit <- brms::recompile_model(fit, recompile = TRUE)
   refits <- parallel::mclapply(seq_along(groups), function(i) {
-    refit <- refit_without(fit, spec, groups[[i]], evaluation, sampling)
-    message("refit ", i, " of ", length(groups), " finished")
+    out <- groups[[i]]
+    # an error becomes its text
+    refit <- tryCatch(
+      saved_or_made(file.path(save_in, paste0("without_", out[1], ".rds")),
+                    key = list(settings = settings, left_out = spec$data[out, ]),
+                    make = function() refit_without(fit, spec, out, evaluation, sampling)),
+      error = conditionMessage)
+    message("refit ", i, " of ", length(groups), if (is.list(refit)) " finished" else " failed")
     refit
   }, mc.cores = max(1, floor(cores / sampling$chains)), mc.preschedule = FALSE)
-  # an error in another process comes back as its message, and NULL if the process was killed
-  for (refit in refits) {
-    if (!is.list(refit)) stop("a refit failed: ", if (is.null(refit)) "its process was killed" else refit)
+  failed <- which(!vapply(refits, is.list, TRUE))
+  if (length(failed) > 0) {
+    # NULL comes back from a process that was killed
+    reasons <- vapply(refits[failed], function(x) if (is.null(x)) "its process was killed" else x, "")
+    stop(length(failed), " of ", length(groups), " refits failed; the others are saved and will be used by ",
+         "the next evaluation. ", paste0("Without ", names(groups)[failed], ": ", reasons, collapse = "; "))
   }
   list(scores = do.call(rbind, lapply(refits, `[[`, "scores")),
-       not_converged = sum(!vapply(refits, `[[`, TRUE, "converged")))
+       record = data.frame(left_out = names(groups), do.call(rbind, lapply(refits, `[[`, "record"))))
 }
 
-# The columns of a scored run in their order. The two numbers about the run as a whole are attributes.
+# The columns of a scored run in their order. What concerns the run as a whole are attributes.
 score_table <- function(spec, scores, ...) {
   table <- data.frame(community = spec$data$community, rate = spec$data$published_rate, scores)
   if (!all(is.finite(table$score))) {
@@ -237,23 +300,28 @@ score_table <- function(spec, scores, ...) {
 #' `upper` (prediction interval of probability `evaluation$interval`). Communities with a Pareto k above
 #' `evaluation$pareto_k_max` are left out in a real refit, unless there are more than `evaluation$max_refits`
 #' or `refit` is FALSE, as for the report's runs. A refit is sampled with `sampling`, whatever the fit had: it
-#' only has to give one mean, and with the settings of a second attempt it would take hours. Two attributes:
-#' `in_sample_log_lik`, the mean over the draws of the log-likelihood of all communities, and
-#' `refits_not_converged`, a number of refits.
+#' only has to give one mean, and with the settings of a second attempt every one would take hours. Only if
+#' its own Rhat or a divergent transition shows a problem, it is repeated once with the settings second_... of
+#' `evaluation`. Finished refits are kept in the folder `save_in` for the case that the job breaks off. Two
+#' attributes: `in_sample_log_lik`, the mean over the draws of the log-likelihood of all communities, and
+#' `refits`, NULL without refits, else a data frame with a row per refit: `left_out` (the community),
+#' `attempt` (1 or 2, the one that counts), its `max_rhat`, `min_bulk_ess` and number of `divergent`
+#' transitions, `first_max_rhat` and `first_divergent` (of the first attempt if there was a second, else NA),
+#' `seconds` (of both), and `converged`, whether the attempt that counts has a good Rhat and no divergence.
 score_run <- function(fit, spec, evaluation, refit = TRUE, sampling = read_settings("sampling"),
-                      cores = 1) {
+                      cores = 1, save_in = tempfile("refits")) {
   check_same_data(fit, spec)
   scores <- importance_scores(fit, spec, evaluation, cores)
   scores$refitted <- FALSE
   high <- high_k(scores, evaluation$pareto_k_max)
-  not_converged <- 0
+  refits <- NULL
   if (refit && length(high) > 0 && length(high) <= evaluation$max_refits) {
-    refits <- refits_without(fit, spec, as.list(high), evaluation, sampling, cores)
+    groups <- setNames(as.list(high), spec$data$community[high])
+    refits <- refits_without(fit, spec, groups, evaluation, sampling, cores, save_in)
     scores[refits$scores$row, REFIT_COLUMNS] <- refits$scores[REFIT_COLUMNS]
     scores$refitted[high] <- TRUE
-    not_converged <- refits$not_converged
   }
-  score_table(spec, scores, in_sample_log_lik = sum(scores$log_lik), refits_not_converged = not_converged)
+  score_table(spec, scores, in_sample_log_lik = sum(scores$log_lik), refits = refits$record)
 }
 
 # A number from 1 to `folds` for each of `n` rows, by chance. It depends on nothing else, so that all runs of
@@ -261,16 +329,16 @@ score_run <- function(fit, spec, evaluation, refit = TRUE, sampling = read_setti
 fold_numbers <- function(n, folds, seed) withr::with_seed(seed, sample(rep_len(seq_len(folds), n)))
 
 #' The scores of score_run() by cross-validation: the communities are divided by chance into `folds` parts,
-#' and each part is predicted by a refit without it, sampled with `sampling`. `seed` is that of the division.
-#' `pareto_k` is NA.
+#' and each part is predicted by a refit without it, sampled and repeated as in score_run(). `seed` is that of
+#' the division. `pareto_k` is NA. In the attribute `refits`, `left_out` is the number of the fold.
 kfold_run <- function(fit, spec, folds, seed, evaluation = read_settings("evaluation"),
-                      sampling = read_settings("sampling"), cores = 1) {
+                      sampling = read_settings("sampling"), cores = 1, save_in = tempfile("refits")) {
   check_same_data(fit, spec)
   rows <- seq_len(nrow(spec$data))
-  groups <- unname(split(rows, fold_numbers(length(rows), folds, seed)))
-  refits <- refits_without(fit, spec, groups, evaluation, sampling, cores)
+  groups <- split(rows, fold_numbers(length(rows), folds, seed))   # the names are the numbers of the folds
+  refits <- refits_without(fit, spec, groups, evaluation, sampling, cores, save_in)
   scores <- data.frame(refits$scores[order(refits$scores$row), REFIT_COLUMNS], pareto_k = NA, refitted = TRUE)
-  score_table(spec, scores, refits_not_converged = refits$not_converged)
+  score_table(spec, scores, refits = refits$record)
 }
 
 # --- from scores to conclusions
@@ -281,7 +349,8 @@ sum_se <- function(x) sqrt(length(x)) * sd(x)
 # The numbers about a run that follow from the scores of its communities
 summarise_scores <- function(scores) {
   residual <- scores$rate - scores$predicted
-  # the rates are rounded, so the ends of the prediction intervals are, too: 1 is inside of [0.4, 0.996]
+  # The rates are rounded, so the ends of the prediction intervals are, too: 1 is inside of [0.4, 0.996]. That
+  # makes the intervals a little wider: a calibrated model has not 95 % of the rates inside, but 96 to 98 %.
   hundredths <- function(x) round(100 * x)
   inside <- hundredths(scores$rate) >= hundredths(scores$lower) &
     hundredths(scores$rate) <= hundredths(scores$upper)
@@ -299,10 +368,15 @@ summarise_scores <- function(scores) {
 #' `difference`, the sum of score of `a` minus score of `b`; its standard error `se`; `low` and `high`, the
 #' ends of its interval of probability `interval`; `factor`, the ratio of the probabilities that `a` and `b`
 #' give to a community, as a geometric mean; `shown`: the interval does not contain 0, and the comparison is
-#' not `marked`; `marked`: a run did not pass the convergence check, or has more high Pareto k than
-#' `max_refits`, so that no refit replaced them; `scores`: "kfold" if both runs have fold scores, else
-#' "importance_sampling"; `high_k_a` and `high_k_b`, the numbers of high Pareto k. Stops if one of two
-#' corrected runs needs fold scores and not both have them.
+#' not `marked`; `marked`: a run did not pass the convergence check, or one of the refits behind the scores
+#' used here did not, not even in its second attempt, or there are more high Pareto k than `max_refits`, so
+#' that no refit replaced them; `scores`: "kfold" if both runs have fold scores, else "importance_sampling";
+#' `high_k_a` and `high_k_b`, the numbers of high Pareto k; `refits_not_converged_a` and
+#' `refits_not_converged_b`, of the refits behind the scores used here. Stops if one of two corrected runs
+#' needs fold scores and not both have them.
+#'
+#' The rule of the plans goes further: as soon as one corrected run of a plan needs folds, all of them get
+#' folds. A comparison knows only its two runs, so the caller has to check this.
 compare_runs <- function(a, b, interval) {
   for (run in list(a, b)) if (!is_evaluated(run)) stop(run$label, " is not evaluated")
   folds <- !is.null(a$metrics_kfold) && !is.null(b$metrics_kfold)
@@ -324,13 +398,15 @@ compare_runs <- function(a, b, interval) {
   difference <- sum(differences)
   se <- sum_se(differences)
   ends <- difference + qnorm(interval_ends(interval)) * se
+  bad_refits <- function(run) (if (folds) run$metrics_kfold else run$metrics)$refits_not_converged
   unreliable <- function(run) {
-    !run$metrics$passed || (!folds && run$metrics$high_k > run$metrics$max_refits)
+    !run$metrics$passed || bad_refits(run) > 0 || (!folds && run$metrics$high_k > run$metrics$max_refits)
   }
   marked <- unreliable(a) || unreliable(b)
   list(difference = difference, se = se, low = ends[1], high = ends[2],
        factor = exp(difference / length(differences)),
        shown = !marked && (ends[1] > 0 || ends[2] < 0), marked = marked,
        scores = if (folds) "kfold" else "importance_sampling",
-       high_k_a = a$metrics$high_k, high_k_b = b$metrics$high_k)
+       high_k_a = a$metrics$high_k, high_k_b = b$metrics$high_k,
+       refits_not_converged_a = bad_refits(a), refits_not_converged_b = bad_refits(b))
 }

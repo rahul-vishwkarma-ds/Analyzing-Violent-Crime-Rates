@@ -6,3 +6,9 @@ pareto_k_max: 0.7    # communities above this are left out in a real refit
 max_refits: 20       # with more of them in one corrected run: cross-validation for all corrected runs
 folds: 10
 interval: 0.95       # of differences and predictions
+
+# A refit for the scores (without one community, or without a fold) is sampled with configs/sampling.yaml. If
+# its Rhat is above rhat_max or a transition diverges, it is sampled once more with these settings:
+second_iter: 8000
+second_warmup: 4000
+second_adapt_delta: 0.99

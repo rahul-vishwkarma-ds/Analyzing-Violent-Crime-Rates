@@ -46,10 +46,11 @@ test_that("sampling, evaluation, data and paths have the values of the design", 
   expect_equal(unlist(sampling[keys]),
                c(chains = 4, iter = 4000, warmup = 2000, adapt_delta = 0.95, max_treedepth = 10, seed = 42))
   evaluation <- read_settings("evaluation")
-  keys <- c("rhat_max", "ess_min", "pareto_k_max", "max_refits", "folds", "interval")
+  keys <- c("rhat_max", "ess_min", "pareto_k_max", "max_refits", "folds", "interval", "second_iter",
+            "second_warmup", "second_adapt_delta")
   expect_equal(unlist(evaluation[keys]),
                c(rhat_max = 1.01, ess_min = 400, pareto_k_max = 0.7, max_refits = 20, folds = 10,
-                 interval = 0.95))
+                 interval = 0.95, second_iter = 8000, second_warmup = 4000, second_adapt_delta = 0.99))
   data <- read_settings("data")
   keys <- c("clamp_epsilon", "correlation_cutoff", "california_code",
             "origin_longitude", "origin_latitude")
@@ -95,6 +96,7 @@ test_that("wrong values stop and name the key", {
     expect_error(read_settings(case[[1]], changes = case[[2]]), names(case[[2]]), info = deparse(case[[2]]))
   }
   expect_error(read_settings("sampling", changes = list(iter = 1000)), "warmup")
+  expect_error(read_settings("evaluation", changes = list(second_iter = 4000)), "second_warmup")
 })
 
 test_that("changes replace values in the object and leave the file as it is", {

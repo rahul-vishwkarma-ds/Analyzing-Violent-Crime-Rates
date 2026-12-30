@@ -1,6 +1,10 @@
 # Fitted brms models: too big for git. Each run keeps its draws and scores instead.
 fit.rds
 
+# Finished refits of an evaluation that is still running or was broken off
+refits/
+refits_kfold/
+
 # renv: renv.lock is tracked, the library is not
 renv/library/
 renv/staging/

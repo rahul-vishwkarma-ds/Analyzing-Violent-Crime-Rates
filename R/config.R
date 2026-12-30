@@ -51,7 +51,8 @@ SETTINGS_RULES <- list(
                   max_treedepth = a_count, seed = a_whole_number),
   evaluation = list(rhat_max = a_positive_number, ess_min = a_positive_number,
                     pareto_k_max = a_positive_number, max_refits = a_whole_number, folds = a_count,
-                    interval = a_share)
+                    interval = a_share, second_iter = a_count, second_warmup = a_count,
+                    second_adapt_delta = a_share)
 )
 
 #' Read one section of settings. `changes` (a named list) replaces values of the file; `path` reads another
@@ -85,8 +86,14 @@ read_settings <- function(section, changes = list(), path = NULL) {
            paste(deparse(values[[key]]), collapse = ""))
     }
   }
-  if (section == "sampling" && values$warmup >= values$iter) {
-    stop(source, ": warmup (", values$warmup, ") must be smaller than iter (", values$iter, ")")
+  prefix <- switch(section, sampling = "", evaluation = "second_")
+  if (!is.null(prefix)) {
+    warmup <- paste0(prefix, "warmup")
+    iter <- paste0(prefix, "iter")
+    if (values[[warmup]] >= values[[iter]]) {
+      stop(source, ": ", warmup, " (", values[[warmup]], ") must be smaller than ",
+           iter, " (", values[[iter]], ")")
+    }
   }
   if (section == "paths") {
     # relative paths are relative to the project root

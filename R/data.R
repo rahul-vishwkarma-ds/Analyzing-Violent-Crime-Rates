@@ -135,12 +135,13 @@ write_table <- function(table, path) {
   real <- vapply(table, is.double, logical(1))
   table[real] <- lapply(table[real], function(x) {
     text <- sprintf("%.15g", x)
-    changed <- which(as.numeric(text) != x)
+    known <- which(!is.na(x))
+    changed <- known[as.numeric(text[known]) != x[known]]
     text[changed] <- sprintf("%.17g", x[changed])
     text
   })
   with_file(path, function(file) {
-    write.csv(table, file, row.names = FALSE, quote = which(names(table) == "community"))
+    write.csv(table, file, row.names = FALSE, quote = which(names(table) %in% c("community", "left_out")))
   })
 }
 

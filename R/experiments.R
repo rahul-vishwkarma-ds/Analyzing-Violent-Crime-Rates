@@ -18,11 +18,14 @@ PLAN_KEYS <- c("statement", "common", "runs", "report_runs", "comparisons")
 COMPARISON_KEYS <- c("better", "than", "question", "interval")
 
 # What a run folder holds. run_info.json is written last and marks the fit as finished, metrics.json does the
-# same for the evaluation, metrics_kfold.json for the cross-validation. Git ignores fit.rds.
+# same for the evaluation, metrics_kfold.json for the cross-validation. The folders refits/ and refits_kfold/
+# exist only until then: they keep the finished refits. Git ignores them and fit.rds.
 RUN_FILES <- c(model = "model.yaml", sampling = "sampling.yaml", fit = "fit.rds", draws = "draws.rds",
                diagnostics = "diagnostics.json", info = "run_info.json", pointwise = "pointwise.csv",
-               metrics = "evaluation/metrics.json", pointwise_kfold = "pointwise_kfold.csv",
-               metrics_kfold = "evaluation/metrics_kfold.json")
+               refits = "evaluation/refits.csv", metrics = "evaluation/metrics.json",
+               pointwise_kfold = "pointwise_kfold.csv", refits_kfold = "evaluation/refits_kfold.csv",
+               metrics_kfold = "evaluation/metrics_kfold.json",
+               saved_refits = "refits", saved_folds = "refits_kfold")
 
 # The packages whose versions are recorded
 RECORDED_PACKAGES <- c("brms", "rstan", "StanHeaders", "loo", "posterior", "mgcv")
@@ -203,20 +206,23 @@ fit_into <- function(folder, model, sampling, about = list()) {
   open_run(run$folder)
 }
 
-#' Score a fitted run and write pointwise.csv, the data frame of score_run(), and evaluation/metrics.json.
-#' Needs fit.rds. The report's runs get no refits. With enough `cores` several refits run at the same time.
-#' They are sampled with configs/sampling.yaml, also if the run has more iterations. An evaluation that is
-#' there already is replaced. Returns the crime_run.
+#' Score a fitted run and write pointwise.csv, the data frame of score_run(), evaluation/refits.csv, its
+#' record of the refits if there were any, and evaluation/metrics.json. Needs fit.rds. The report's runs get
+#' no refits. With enough `cores` several refits run at the same time. They are sampled with
+#' configs/sampling.yaml, also if the run has more iterations. An evaluation that broke off can be started
+#' again: it uses the refits that were finished. A finished evaluation is replaced. Returns the crime_run.
 evaluate_run <- function(run, cores = 1) {
-  evaluate_into(run, cores, c("pointwise", "metrics"), function(fit, spec, evaluation, sampling) {
+  files <- run$paths[c("pointwise", "refits", "metrics", "saved_refits")]
+  evaluate_into(run, cores, files, function(fit, spec, evaluation, sampling) {
     refit <- !isTRUE(run$info$report)
-    scores <- score_run(fit, spec, evaluation, refit = refit, sampling = sampling, cores = cores)
+    scores <- score_run(fit, spec, evaluation, refit = refit, sampling = sampling, cores = cores,
+                        save_in = run$paths$saved_refits)
     high <- length(high_k(scores, evaluation$pareto_k_max))
     refitted <- any(scores$refitted)
     list(scores = scores, about = list(
+      passed = run$diagnostics$passed,
       in_sample_log_lik = attr(scores, "in_sample_log_lik"),
       high_k = high, refits = sum(scores$refitted),
-      refits_not_converged = attr(scores, "refits_not_converged"),
       refits_iter = if (refitted) sampling$iter else NA,
       refits_adapt_delta = if (refitted) sampling$adapt_delta else NA,
       needs_kfold = refit && high > evaluation$max_refits,
@@ -225,36 +231,44 @@ evaluate_run <- function(run, cores = 1) {
 }
 
 #' Score a fitted run by cross-validation, with the number of folds of section evaluation and the seed of the
-#' run, and write pointwise_kfold.csv and evaluation/metrics_kfold.json next to the files of evaluate_run().
+#' run, and write pointwise_kfold.csv, evaluation/refits_kfold.csv and evaluation/metrics_kfold.json next to
+#' the files of evaluate_run().
 evaluate_kfold <- function(run, cores = 1) {
-  evaluate_into(run, cores, c("pointwise_kfold", "metrics_kfold"), function(fit, spec, evaluation, sampling) {
+  files <- run$paths[c("pointwise_kfold", "refits_kfold", "metrics_kfold", "saved_folds")]
+  evaluate_into(run, cores, files, function(fit, spec, evaluation, sampling) {
     folds <- evaluation$folds
     seed <- run$sampling$seed
-    scores <- kfold_run(fit, spec, folds, seed, evaluation, sampling, cores = cores)
+    scores <- kfold_run(fit, spec, folds, seed, evaluation, sampling, cores = cores,
+                        save_in = run$paths$saved_folds)
     list(scores = scores, about = list(
-      folds = folds, seed = seed, refits_not_converged = attr(scores, "refits_not_converged"),
-      refits_iter = sampling$iter, refits_adapt_delta = sampling$adapt_delta))
+      # the check of the fit to all communities, which gave none of these scores
+      fit_passed = run$diagnostics$passed,
+      folds = folds, seed = seed, refits_iter = sampling$iter, refits_adapt_delta = sampling$adapt_delta))
   })
 }
 
-# Write the scores that `score` returns, and what it says `about` them, to the two `files` of the run
+# Write the scores that `score` returns, the record of their refits, and what it says `about` them to `files`:
+# the paths of the scores, of the record, of the metrics, and of the folder with the finished refits
 evaluate_into <- function(run, cores, files, score) {
   if (!is_fitted(run)) stop(run$label, " is not fitted in ", run$folder)
   started <- Sys.time()
   commit <- commit_to_record()
   evaluation <- read_settings("evaluation")
   result <- score(load_fit(run), model_spec(run$model), evaluation, read_settings("sampling"))
+  refits <- attr(result$scores, "refits")
   record <- c(summarise_scores(result$scores), result$about,
-              list(interval = evaluation$interval, passed = run$diagnostics$passed,
-                   date = date_to_record(), cores_used = cores,
+              list(refits_second_attempt = sum(refits$attempt == 2),
+                   refits_not_converged = sum(refits$converged == FALSE),
+                   interval = evaluation$interval, date = date_to_record(), cores_used = cores,
                    seconds_total = round(as.numeric(Sys.time() - started, units = "secs"), 1),
                    commit = commit))
   # the metrics mark the evaluation as finished: the old ones go first, the new ones come last
-  paths <- run$paths[files]
-  unlink(paths[[2]])
-  write_table(result$scores, paths[[1]])
-  dir.create(dirname(paths[[2]]), showWarnings = FALSE)
-  write_record(record, paths[[2]])
+  unlink(unlist(files[2:3]))
+  write_table(result$scores, files[[1]])
+  dir.create(dirname(files[[3]]), showWarnings = FALSE)
+  if (!is.null(refits)) write_table(refits, files[[2]])
+  write_record(record, files[[3]])
+  unlink(files[[4]], recursive = TRUE)
   open_run(run$folder)
 }
 
