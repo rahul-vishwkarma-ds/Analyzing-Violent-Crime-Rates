@@ -18,6 +18,9 @@ runs:
   r02_splines:
     what: "one cubic spline from west to east and one from south to north, 10 knots each"
     model: {location: splines}
+    # Second attempt. With the default sampler (adapt_delta 0.95, 4000 iterations) it had 4 divergent
+    # transitions; Rhat and ESS were fine. The rule for this case was fixed before the first fit; priors stay.
+    sampling: {adapt_delta: 0.99, iter: 8000, warmup: 4000}
   r03_gaussian_process:
     what: "a Gaussian process over the position in kilometres"
     model: {location: gaussian_process}

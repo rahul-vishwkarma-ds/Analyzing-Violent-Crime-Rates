@@ -76,8 +76,13 @@ test_that("the report's runs have the models of the saved fits", {
   }
 })
 
-test_that("corrected runs have the sampler settings of configs/, the report's runs those of the report", {
-  for (run in c(us$runs, california$runs)) expect_length(changes(run, "sampling"), 0)
+test_that("corrected runs have the sampler of configs/ or of the one second attempt, the report's its own", {
+  second_attempt <- list(iter = 8000, warmup = 4000, adapt_delta = 0.99)
+  for (run in c(us$runs, california$runs)) {
+    made <- changes(run, "sampling")
+    if (length(made) > 0) expect_equal(as.list(made)[names(second_attempt)], second_attempt)
+    expect_true(all(names(made) %in% names(second_attempt)), info = run$what)
+  }
   report <- c(chains = 4, iter = 4000, warmup = 2000, adapt_delta = 0.8, max_treedepth = 10, seed = 42)
   zero_one <- replace(report, c("iter", "warmup", "max_treedepth"), c(8000, 4000, 12))
   for (label in names(c(us$report_runs, california$report_runs))) {
