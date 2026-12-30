@@ -52,10 +52,12 @@ comparisons:
     than: r01_no_location
     question: "Does the location, as two splines, improve the prediction?"
     interval: 0.975
+    decides: true
   - better: r03_gaussian_process
     than: r01_no_location
     question: "Does the location, as a Gaussian process, improve the prediction?"
     interval: 0.975
+    decides: true
   - better: r03_gaussian_process
     than: r02_splines
     question: "Does the Gaussian process predict better than the splines?"

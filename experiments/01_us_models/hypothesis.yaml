@@ -58,12 +58,13 @@ report_runs:
     sampling: {chains: 4, iter: 4000, warmup: 2000, adapt_delta: 0.8, max_treedepth: 10, seed: 42}
 
 # Planned comparisons: score of `better` minus score of `than`, with an interval of this probability.
-# The first one decides the statement.
+# The first one decides on the statement.
 comparisons:
   - better: r06_hierarchical
     than: r01_pooled
     question: "Do intercept and slopes that vary by state improve the prediction?"
     interval: 0.95
+    decides: true
   - better: r02_pooled_ten
     than: r01_pooled
     question: "Do ten predictors predict better than five?"

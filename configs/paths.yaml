@@ -3,4 +3,5 @@
 raw_dir: data/raw               # the original files and the coordinate corrections
 processed_dir: data/processed   # the tables made from them
 experiments_dir: experiments    # one folder per plan, one folder per run
+runs_dir: runs                  # single models outside the plans, by scripts/fit.R; ignored by git
 report_dir: report              # the reports and their figures

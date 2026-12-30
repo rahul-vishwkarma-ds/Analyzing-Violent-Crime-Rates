@@ -18,6 +18,14 @@ project_root <- function(start = getwd()) {
   folder
 }
 
+# The path as seen from the project root, where the scripts are run, if it lies in the project. This keeps
+# messages and printed commands short.
+relative_to_project <- function(path) {
+  path <- normalizePath(path, mustWork = FALSE)
+  root <- paste0(project_root(), "/")
+  if (startsWith(path, root)) substring(path, nchar(root) + 1) else path
+}
+
 # What a value may be: a test and, for the error message, what it expects
 rule <- function(ok, expected) list(ok = ok, expected = expected)
 is_number <- function(x) is.numeric(x) && length(x) == 1 && is.finite(x)
@@ -36,7 +44,8 @@ a_whole_number <- rule(function(x) is_number(x) && x >= 0 && x == round(x), "a w
 
 # The keys of every section, in the order of the files
 SETTINGS_RULES <- list(
-  paths = list(raw_dir = a_text, processed_dir = a_text, experiments_dir = a_text, report_dir = a_text),
+  paths = list(raw_dir = a_text, processed_dir = a_text, experiments_dir = a_text, runs_dir = a_text,
+               report_dir = a_text),
   data = list(clamp_epsilon = a_share, correlation_cutoff = a_share, california_code = a_count,
               origin_longitude = a_number, origin_latitude = a_number),
   model = list(data = one_of("us", "california"), predictors = one_of("five", "ten", "filtered"),

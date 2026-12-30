@@ -13,9 +13,11 @@
 #   run <- evaluate_run(run, cores = 4)                      # leave-one-out scores; needs fit.rds
 #   run$metrics$score                                        # also read.csv(run$paths$pointwise)
 #   if (run$metrics$needs_kfold) evaluate_kfold(run, cores = 16)
+#
+#   compare_plan(plan)                                       # comparison.json, from the records of all runs
 
 PLAN_KEYS <- c("statement", "common", "runs", "report_runs", "comparisons")
-COMPARISON_KEYS <- c("better", "than", "question", "interval")
+COMPARISON_KEYS <- c("better", "than", "question", "interval", "decides")
 
 # What a run folder holds. run_info.json is written last and marks the fit as finished, metrics.json does the
 # same for the evaluation, metrics_kfold.json for the cross-validation. The folders refits/ and refits_kfold/
@@ -25,7 +27,12 @@ RUN_FILES <- c(model = "model.yaml", sampling = "sampling.yaml", fit = "fit.rds"
                refits = "evaluation/refits.csv", metrics = "evaluation/metrics.json",
                pointwise_kfold = "pointwise_kfold.csv", refits_kfold = "evaluation/refits_kfold.csv",
                metrics_kfold = "evaluation/metrics_kfold.json",
+               predictive = "evaluation/predictive.csv",             # these two: see describe_run()
+               location_effect = "evaluation/location_effect.csv",
                saved_refits = "refits", saved_folds = "refits_kfold")
+
+# The results of a plan, next to its run folders
+COMPARISON_FILE <- "comparison.json"
 
 # The packages whose versions are recorded
 RECORDED_PACKAGES <- c("brms", "rstan", "StanHeaders", "loo", "posterior", "mgcv")
@@ -51,18 +58,23 @@ planned_run <- function(entry, common, where) {
     error = function(e) stop(where, ": ", conditionMessage(e), call. = FALSE))
 }
 
-# The planned comparisons as a data frame with the columns COMPARISON_KEYS
+# The planned comparisons as a data frame with the columns COMPARISON_KEYS. `decides`, whether a comparison
+# decides on the statement, is FALSE if the file does not say it.
 planned_comparisons <- function(entries, labels, file) {
   rows <- lapply(seq_along(entries), function(i) {
     entry <- entries[[i]]
     where <- paste0(file, ", comparison ", i)
-    check_keys(entry, COMPARISON_KEYS, where)
+    check_keys(entry, COMPARISON_KEYS, where, needed = setdiff(COMPARISON_KEYS, "decides"))
+    if (!"decides" %in% names(entry)) entry$decides <- FALSE
     unknown <- setdiff(c(entry$better, entry$than), labels)
     if (length(unknown) > 0) stop(where, ": there is no run ", paste(unknown, collapse = ", "), call. = FALSE)
     if (!a_share$ok(entry$interval)) stop(where, ": interval must be ", a_share$expected, call. = FALSE)
+    if (!a_flag$ok(entry$decides)) stop(where, ": decides must be ", a_flag$expected, call. = FALSE)
     as.data.frame(entry[COMPARISON_KEYS])
   })
-  do.call(rbind, rows)
+  comparisons <- do.call(rbind, rows)
+  if (!any(comparisons$decides)) stop(file, ": no comparison with decides: true decides on the statement")
+  comparisons
 }
 
 #' Read <folder>/hypothesis.yaml. Returns a list of class crime_plan: `name` and `folder` of the plan,
@@ -128,10 +140,21 @@ is_fitted <- function(run) file.exists(run$paths$info)
 #' Is the evaluation finished? evaluation/metrics.json, its last file, is there.
 is_evaluated <- function(run) file.exists(run$paths$metrics)
 
+# How to call run_hypothesis.R for a plan, as a line for a message. `...` are its other arguments.
+hypothesis_command <- function(plan_folder, ...) {
+  shell_line(c("Rscript", "scripts/run_hypothesis.R", relative_to_project(plan_folder), ...))
+}
+
 #' The brmsfit of a run. Git ignores it, so it is only on the computer where the run was fitted.
 load_fit <- function(run) {
   if (!file.exists(run$paths$fit)) {
-    stop(run$label, " has no fit.rds here: fits are not in git, only their records are")
+    # Another folder: where the records of a finished run are, run_hypothesis.R has nothing to do
+    again <- if (!is.null(run$info$plan)) {
+      folder <- file.path(read_settings("paths")$experiments_dir, run$info$plan)
+      paste0(". To fit it again, in another folder: ",
+             hypothesis_command(folder, "--only", run$label, "--out", "FOLDER"))
+    }
+    stop(run$label, " has no fit.rds here: fits are not in git, only their records are", again)
   }
   readRDS(run$paths$fit)
 }
@@ -270,6 +293,55 @@ evaluate_into <- function(run, cores, files, score) {
   write_record(record, files[[3]])
   unlink(files[[4]], recursive = TRUE)
   open_run(run$folder)
+}
+
+# As soon as one corrected run has too many high Pareto k for refits, all of them need fold scores: the runs
+# of one plan are compared with the same kind of score.
+stop_if_folds_missing <- function(plan, runs, out_dir) {
+  many <- Filter(function(run) run$metrics$needs_kfold, runs)
+  missing <- Filter(function(run) is.null(run$metrics_kfold), runs)
+  if (length(many) == 0 || length(missing) == 0) return(invisible())
+  labels <- function(runs) paste(vapply(runs, `[[`, "", "label"), collapse = ", ")
+  stop("too many high Pareto k for refits in ", labels(many), ": all corrected runs need the scores of a ",
+       "cross-validation; they are missing for ", labels(missing), ". Run: ",
+       hypothesis_command(plan$folder, out_option(plan, out_dir), "--kfold"))
+}
+
+# The arguments that name the folder of the runs, if it is not that of the plan
+out_option <- function(plan, out_dir) {
+  if (normalizePath(out_dir, mustWork = FALSE) != plan$folder) c("--out", relative_to_project(out_dir))
+}
+
+#' Make the planned comparisons from the records of the runs in `out_dir` and write <out_dir>/comparison.json:
+#' `plan`, `statement`, `statement_shown`, `comparisons` (a data frame: the columns of the plan and those of
+#' compare_runs(), `_better` and `_than` in place of `_a` and `_b`), `date` and `commit`. The statement is
+#' shown if at least one of the comparisons that decide is shown and its interval lies above 0. Stops if a run
+#' is missing or was fitted with other settings, or if folds are missing. Needs no fit.rds. Returns the
+#' record.
+compare_plan <- function(plan, out_dir = plan$folder) {
+  labels <- names(c(plan$runs, plan$report_runs))
+  runs <- lapply(setNames(labels, labels), function(label) open_run(file.path(out_dir, label)))
+  finished <- vapply(runs, function(run) is_fitted(run) && is_evaluated(run), logical(1))
+  if (!all(finished)) {
+    stop("not fitted and evaluated in ", out_dir, ": ", paste(labels[!finished], collapse = ", "), ". Run: ",
+         hypothesis_command(plan$folder, out_option(plan, out_dir)))
+  }
+  for (label in labels) check_run(plan, label, out_dir)
+  stop_if_folds_missing(plan, runs[names(plan$runs)], out_dir)
+
+  planned <- plan$comparisons
+  results <- Map(function(better, than, interval) {
+    as.data.frame(compare_runs(runs[[better]], runs[[than]], interval))
+  }, planned$better, planned$than, planned$interval)
+  results <- do.call(rbind, unname(results))
+  names(results) <- sub("_a$", "_better", sub("_b$", "_than", names(results)))
+  # `shown` alone also holds for a model that is shown to be worse
+  record <- list(plan = plan$name, statement = plan$statement,
+                 statement_shown = any(planned$decides & results$shown & results$low > 0),
+                 comparisons = data.frame(planned, results),
+                 date = date_to_record(), commit = commit_to_record())
+  write_record(record, file.path(out_dir, COMPARISON_FILE))
+  record
 }
 
 # The commit for a record; a record without it would be of no use

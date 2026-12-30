@@ -100,11 +100,14 @@ test_that("every run has a line of text", {
 
 test_that("the planned comparisons are those of the design", {
   short <- function(plan) paste(substr(plan$comparisons$better, 1, 3), substr(plan$comparisons$than, 1, 3))
-  expect_named(us$comparisons, c("better", "than", "question", "interval"))
+  expect_named(us$comparisons, c("better", "than", "question", "interval", "decides"))
   expect_equal(short(us), c("r06 r01", "r02 r01", "r03 r01", "r04 r01", "r05 r04", "r07 r05", "r07 r06"))
   expect_equal(us$comparisons$interval, rep(0.95, 7))
   expect_equal(short(california), c("r02 r01", "r03 r01", "r03 r02"))
   expect_equal(california$comparisons$interval, c(0.975, 0.975, 0.95))
+  # those that decide about the statement; one of the two is enough for California
+  expect_equal(us$comparisons$decides, rep(c(TRUE, FALSE), c(1, 6)))
+  expect_equal(california$comparisons$decides, c(TRUE, TRUE, FALSE))
   expect_match(c(us$comparisons$question, california$comparisons$question), "^[A-Z].*[?]$")
 })
 
@@ -137,6 +140,8 @@ test_that("a plan with a mistake stops and the message says where", {
   expect_error(broken(function(lines) c("common: california", lines)), "r01_pooled.*name")
   expect_error(broken(replaced("than: r04_varying_precision", "than: r04_varying")), "r04_varying")
   expect_error(broken(replaced("interval: 0.95", "interval: 95")), "interval")
+  expect_error(broken(replaced("decides: true", "decides: 1")), "comparison 1: decides must be true or false")
+  expect_error(broken(replaced("decides: true", "decides: false")), "no comparison .* decides")
   expect_error(read_plan(withr::local_tempdir()), "hypothesis.yaml")
 })
 
@@ -383,4 +388,94 @@ test_that("without .git the commit comes from the file COMMIT", {
   expect_equal(git_describe(folder), "unknown")
   writeLines("1ebd188", file.path(folder, "COMMIT"))
   expect_equal(git_describe(folder), "1ebd188")
+})
+
+# --- comparisons of a plan
+
+# all runs of the California plan, evaluated; `better` are the runs whose scores are higher, and by how much.
+# `...` are changes of the metrics of single runs, by label; `failed` did not pass the convergence check
+evaluated_plan <- function(better = list(), ..., folds = list(), failed = character(),
+                           out = withr::local_tempdir(.local_envir = parent.frame())) {
+  metrics <- list(...)
+  for (label in names(c(california$runs, california$report_runs))) {
+    more <- if (label %in% names(better)) better[[label]] else 0
+    recorded_run(california, label, out, scores = scores_of(california, more), folds = folds[[label]],
+                 metrics = as.list(metrics[[label]]), passed = !label %in% failed)
+  }
+  out
+}
+
+test_that("comparison.json has every planned comparison with its result", {
+  local_mocked_bindings(git_describe = function(...) "1ebd188", .package = "crimebayes")
+  out <- evaluated_plan(better = list(r02_splines = 0.5), r03_gaussian_process = list(high_k = 3))
+  # scores that do not differ by the same number everywhere, so that there is a standard error
+  scores <- scores_of(california)
+  scores$score <- scores$score + rep(c(1, 2), 15)
+  recorded_run(california, "r03_gaussian_process", out, scores = scores, metrics = list(high_k = 3))
+  record <- compare_plan(california, out)
+  written <- read_record(file.path(out, "comparison.json"))
+  expect_equal(written, record, tolerance = 1e-14)
+  expect_equal(written[c("plan", "statement", "statement_shown", "commit")],
+               list(plan = "02_california_location", statement = california$statement, statement_shown = TRUE,
+                    commit = "1ebd188"))
+  table <- written$comparisons
+  expect_named(table, c("better", "than", "question", "interval", "decides", "difference", "se", "low",
+                        "high", "factor", "shown", "marked", "scores", "high_k_better", "high_k_than",
+                        "refits_not_converged_better", "refits_not_converged_than"))
+  expect_equal(table[c("better", "than", "question", "interval", "decides")], california$comparisons)
+  expect_equal(table$difference, c(15, 45, 30))
+  # 30 differences of 1 or 2; the interval of the second comparison has 97.5 %, that of the third 95 %
+  se <- sqrt(30) * sd(rep(1:2, 15))
+  expect_equal(table$se[2:3], c(se, se))
+  expect_equal(table$low[2:3], c(45 - 2.241403 * se, 30 - 1.959964 * se), tolerance = 1e-6)
+  expect_equal(table$factor, exp(c(0.5, 1.5, 1)))
+  expect_equal(table$high_k_better, c(0, 3, 3))
+  expect_equal(table$high_k_than, c(0, 0, 0))
+  expect_equal(table$scores, rep("importance_sampling", 3))
+})
+
+test_that("the statement is shown if one deciding comparison is shown to be better, not worse", {
+  local_mocked_bindings(git_describe = function(...) "1ebd188", .package = "crimebayes")
+  verdict <- function(...) {
+    record <- compare_plan(california, evaluated_plan(...))
+    c(record$statement_shown, record$comparisons$shown)
+  }
+  expect_equal(verdict(better = list(r03_gaussian_process = 1)), c(TRUE, FALSE, TRUE, TRUE))
+  # both are shown to be worse than the model without a location, or only the third comparison is shown
+  expect_equal(verdict(better = list(r01_no_location = 1)), c(FALSE, TRUE, TRUE, FALSE))
+  expect_equal(verdict(), c(FALSE, FALSE, FALSE, FALSE))
+  # a run that did not converge shows nothing
+  expect_equal(verdict(better = list(r03_gaussian_process = 1), failed = "r03_gaussian_process"),
+               c(FALSE, FALSE, FALSE, FALSE))
+  both <- list(r02_splines = 1, r03_gaussian_process = 1)
+  expect_equal(verdict(better = both, failed = "r03_gaussian_process"), c(TRUE, TRUE, FALSE, FALSE))
+})
+
+test_that("as soon as one corrected run needs folds, all corrected runs do", {
+  local_mocked_bindings(git_describe = function(...) "1ebd188", .package = "crimebayes")
+  many <- list(high_k = 119, needs_kfold = TRUE)
+  folds <- list(r03_gaussian_process = scores_of(california, 2), r02_splines = scores_of(california, 1),
+                r01_no_location = scores_of(california))
+  out <- evaluated_plan(r03_gaussian_process = many, folds = folds[1:2])
+  # two of the three comparisons would be possible
+  expect_error(compare_plan(california, out), paste0("refits in r03_gaussian_process: .*missing for ",
+                                                     "r01_no_location. Run: .*--out ", out, " --kfold"))
+  expect_false(file.exists(file.path(out, "comparison.json")))
+  record <- compare_plan(california, evaluated_plan(r03_gaussian_process = many, folds = folds))
+  expect_equal(record$comparisons$scores, rep("kfold", 3))
+  expect_equal(record$comparisons$difference, c(30, 60, 30))
+  # the report's runs trigger nothing
+  expect_no_error(compare_plan(california, evaluated_plan(r05_report_gaussian_process = many)))
+})
+
+test_that("a plan is compared only if all of its runs are there and fitted as planned", {
+  out <- evaluated_plan()
+  unlink(open_run(file.path(out, "r05_report_gaussian_process"))$paths$metrics)
+  unlink(file.path(out, "r02_splines"), recursive = TRUE)
+  expect_error(compare_plan(california, out), paste0(
+    "r02_splines, r05_report_gaussian_process. Run: Rscript scripts/run_hypothesis.R ",
+    "experiments/02_california_location --out ", out))
+  out <- evaluated_plan()
+  write_settings(read_settings("model"), open_run(file.path(out, "r04_report_splines"))$paths$model)
+  expect_error(compare_plan(california, out), "r04_report_splines .* fitted with other settings")
 })

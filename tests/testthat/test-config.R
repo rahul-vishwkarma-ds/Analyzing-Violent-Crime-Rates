@@ -61,6 +61,7 @@ test_that("sampling, evaluation, data and paths have the values of the design", 
   expect_equal(paths$raw_dir, file.path(project_root(), "data/raw"))
   expect_equal(paths$processed_dir, file.path(project_root(), "data/processed"))
   expect_equal(paths$experiments_dir, file.path(project_root(), "experiments"))
+  expect_equal(paths$runs_dir, file.path(project_root(), "runs"))
   expect_equal(paths$report_dir, file.path(project_root(), "report"))
 })
 
