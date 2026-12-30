@@ -27,6 +27,9 @@ runs:
   r06_hierarchical:
     what: "intercept and slopes vary by state"
     model: {state_effects: true}
+    # Second attempt. With the default sampler (adapt_delta 0.95, 4000 iterations) it had 2 divergent
+    # transitions; Rhat and ESS were fine. The rule for this case was fixed before the first fit; priors stay.
+    sampling: {adapt_delta: 0.99, iter: 8000, warmup: 4000}
   r07_hierarchical_zero_one:
     what: "r05 with intercept and slopes of the mean varying by state"
     model: {response: zero_one_inflated_beta, precision: by_predictors, state_effects: true}
