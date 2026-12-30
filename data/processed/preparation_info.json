@@ -1,0 +1,34 @@
+{
+  "settings": {
+    "clamp_epsilon": 1e-06,
+    "correlation_cutoff": 0.7,
+    "california_code": 6,
+    "origin_longitude": -119.5,
+    "origin_latitude": 37
+  },
+  "raw_md5": {
+    "cal_cities_lat_long.csv": "3e5b8266fd61538eb7c632e742951681",
+    "communities.data": "ce564679a46f4313b9e8d17e1dad0ceb",
+    "communities.names": "201c344ad5bf0f7d3cec29f0451e34f1",
+    "coordinate_corrections.csv": "18e30d4fdd67baa67ec81a96d79e9d79"
+  },
+  "rows": {
+    "us": 1994,
+    "california": 278
+  },
+  "zeros": {
+    "us": 10,
+    "california": 0
+  },
+  "ones": {
+    "us": 44,
+    "california": 9
+  },
+  "states": 46,
+  "corrected_coordinates": ["Los Altos city", "Cypress city", "Seaside city", "Corcoran city", "Thousand Oaks city", "Moorpark city", "Danville city", "Paradise town", "Los Gatos town", "Hillsborough town", "Apple Valley town", "Benicia city"],
+  "predictor_sets": {
+    "five": ["PctKids2Par", "PctIlleg", "PctFam2Par", "racePctWhite", "PctYoungKids2Par"],
+    "ten": ["PctKids2Par", "PctIlleg", "PctFam2Par", "racePctWhite", "PctYoungKids2Par", "PctTeen2Par", "racepctblack", "pctWInvInc", "pctWPubAsst", "FemalePctDiv"],
+    "filtered": ["PctTeen2Par", "racepctblack", "MalePctDivorce", "PctUnemployed", "PctHousNoPhone"]
+  }
+}

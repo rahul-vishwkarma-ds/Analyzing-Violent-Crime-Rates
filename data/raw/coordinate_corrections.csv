@@ -1,0 +1,13 @@
+community,latitude,longitude,reason,source
+Los Altos city,37.368431,-122.096570,"wrong in source: 540 km off","US Census Gazetteer 2020, 2020_gaz_place_06.txt, internal point"
+Cypress city,33.818477,-118.038307,"wrong in source: 520 km off","US Census Gazetteer 2020, 2020_gaz_place_06.txt, internal point"
+Seaside city,36.625058,-121.817804,"wrong in source: 445 km off","US Census Gazetteer 2020, 2020_gaz_place_06.txt, internal point"
+Corcoran city,36.084057,-119.561268,"wrong in source: held the position of Concord, 301 km off","US Census Gazetteer 2020, 2020_gaz_place_06.txt, internal point"
+Thousand Oaks city,34.193290,-118.874235,"wrong in source: held the position of Temple City, 76 km off","US Census Gazetteer 2020, 2020_gaz_place_06.txt, internal point"
+Moorpark city,34.285942,-118.877040,"wrong in source: 58 km off","US Census Gazetteer 2020, 2020_gaz_place_06.txt, internal point"
+Danville city,37.822578,-122.000839,"missing in source","looked up by the original project, archive/course_2025/spatial_prep.R"
+Paradise town,39.752079,-121.621971,"missing in source","looked up by the original project, archive/course_2025/spatial_prep.R"
+Los Gatos town,37.221340,-121.979637,"missing in source","looked up by the original project, archive/course_2025/spatial_prep.R"
+Hillsborough town,37.565159,-122.363487,"missing in source","looked up by the original project, archive/course_2025/spatial_prep.R"
+Apple Valley town,34.523930,-117.216927,"missing in source","looked up by the original project, archive/course_2025/spatial_prep.R"
+Benicia city,38.053928,-122.155571,"missing in source","looked up by the original project, archive/course_2025/spatial_prep.R"

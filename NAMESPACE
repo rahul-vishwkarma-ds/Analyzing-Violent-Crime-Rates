@@ -1,8 +1,15 @@
 # Exports and S3 methods of crimebayes, written by hand.
 
+export(clamp_rate)
+export(filter_correlated)
+export(load_data)
 export(parse_changes)
+export(predictor_set)
+export(prepare_data)
 export(project_root)
+export(rank_predictors)
 export(read_settings)
+export(write_data)
 export(write_settings)
 
 S3method("$<-", crime_settings)
