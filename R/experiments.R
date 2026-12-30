@@ -33,9 +33,12 @@ check_keys <- function(given, allowed, where, needed = allowed) {
 # One entry of `runs` or `report_runs`: its line of text and the full settings, with the changes of the plan
 planned_run <- function(entry, common, where) {
   check_keys(entry, c("what", "model", "sampling"), where, needed = "what")
+  # Of a key that is in both, the last value counts, that of the run. Not modifyList(): it drops an empty
+  # value, and read_settings() could not complain about it
+  changes <- c(as.list(common), as.list(entry$model))
   tryCatch(
     list(what = entry$what,
-         model = read_settings("model", changes = utils::modifyList(as.list(common), as.list(entry$model))),
+         model = read_settings("model", changes = changes),
          sampling = read_settings("sampling", changes = as.list(entry$sampling))),
     error = function(e) stop(where, ": ", conditionMessage(e), call. = FALSE))
 }
@@ -145,22 +148,34 @@ check_run <- function(plan, label, out_dir = plan$folder) {
 }
 
 #' Fit the run `label` of a plan and write its folder <out_dir>/<label>/ with all records of the fit. Stops if
-#' this folder already holds a finished run; the files of an unfinished one are replaced. Returns the
-#' crime_run.
+#' this folder already holds a finished run; the files of an unfinished one are replaced. Stops, too, if there
+#' is no commit to record. Returns the crime_run.
 fit_run <- function(plan, label, out_dir = plan$folder) {
   planned <- find_run(plan, label)
   fit_into(file.path(out_dir, label), planned$model, planned$sampling,
            about = list(plan = plan$name, run = label, report = label %in% names(plan$report_runs)))
 }
 
-# Fit the model of any settings into a run folder. `about` are the first entries of run_info.json.
-fit_into <- function(folder, model, sampling, about = list()) {
-  run <- open_run(folder)
+stop_if_fitted <- function(run) {
   if (is_fitted(run)) {
     stop(run$label, " is already fitted in ", run$folder, "; delete this folder or use another one")
   }
+}
+
+# Fit the model of any settings into a run folder. `about` are the first entries of run_info.json.
+fit_into <- function(folder, model, sampling, about = list()) {
+  run <- open_run(folder)
+  stop_if_fitted(run)
   started <- Sys.time()
-  commit <- git_describe()   # now: the code may change while the model is sampled
+  # Before the sampling comes all that does not need the fit: a mistake then costs seconds and not hours, and
+  # the commit is that of the code that runs, even if the code changes in the meantime
+  commit <- git_describe()
+  if (!a_text$ok(commit) || commit == "unknown") {
+    stop("no commit to record: without .git, the file COMMIT in the project folder must hold its hash")
+  }
+  evaluation <- read_settings("evaluation")
+  versions <- vapply(RECORDED_PACKAGES, function(name) as.character(utils::packageVersion(name)), "")
+  machine <- machine_info()
   spec <- model_spec(model)
   # nothing of an earlier fit may be taken for a result of this one
   unlink(c(unlist(run$paths), file.path(run$folder, "evaluation")), recursive = TRUE)
@@ -169,27 +184,26 @@ fit_into <- function(folder, model, sampling, about = list()) {
   write_settings(sampling, run$paths$sampling)
 
   fit <- fit_model(spec, sampling)
+  stop_if_fitted(run)   # another job may have been faster
   saveRDS(fit, run$paths$fit)
   saveRDS(compact_draws(fit), run$paths$draws, compress = "xz")
-  write_record(diagnose(fit, read_settings("evaluation")), run$paths$diagnostics)
-
-  versions <- vapply(RECORDED_PACKAGES, function(name) as.character(utils::packageVersion(name)), "")
+  write_record(diagnose(fit, evaluation), run$paths$diagnostics)
   info <- list(date = format(Sys.time(), "%Y-%m-%dT%H:%M:%SZ", tz = "UTC"),
                seconds_sampling = round(sampling_seconds(fit), 1),
                seconds_total = round(as.numeric(Sys.time() - started, units = "secs"), 1),
+               cores_used = sampling$chains,   # one per chain
                commit = commit,
                versions = as.list(c(R = as.character(getRversion()), versions)),
-               machine = machine_info())
+               machine = machine)
   write_record(c(about, info), run$paths$info)
   open_run(run$folder)
 }
 
-# Kind of computer: operating system, processor, number of cores. Never its name, its user or a folder.
+# Kind of computer: operating system and processor. Never its name, its user or a folder.
 machine_info <- function() {
   cpu <- if (file.exists("/proc/cpuinfo")) grep("^model name", readLines("/proc/cpuinfo"), value = TRUE)
   list(system = utils::osVersion,
-       cpu = if (length(cpu) > 0) sub("^model name\\s*:\\s*", "", cpu[1]) else NA,
-       cores = parallel::detectCores())
+       cpu = if (length(cpu) > 0) sub("^model name\\s*:\\s*", "", cpu[1]) else NA)
 }
 
 #' The commit of the code: its short hash, with "-dirty" if tracked files other than .Rhistory have changes

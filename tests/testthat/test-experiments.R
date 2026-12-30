@@ -32,6 +32,7 @@ simulated_fit <- function() {
 # they need. `...` replaces more, or one of them.
 without_stan <- function(..., .env = parent.frame()) {
   steps <- list(model_spec = function(settings) NULL,
+                git_describe = function(...) "1ebd188",
                 fit_model = function(spec, sampling, prior_only = FALSE) simulated_fit(),
                 diagnose = function(fit, evaluation) list(max_rhat = 1.002, min_bulk_ess = NA, passed = TRUE),
                 sampling_seconds = function(fit) 12.5)
@@ -124,6 +125,11 @@ test_that("a plan with a mistake stops and the message says where", {
   expect_error(broken(replaced("r08_report_pooled:", "r01_pooled:")), "r01_pooled.*twice")
   expect_error(broken(replaced("predictors: ten", "predictor: ten")), "r02_pooled_ten.*predictor")
   expect_error(broken(replaced("model: (.state_effects)", "modle: \\1")), "r06_hierarchical.*modle")
+  # an empty value is a mistake, not the default
+  expect_error(broken(replaced("model: (.)predictors: ten", "model: \\1predictors: ")),
+               "r02_pooled_ten.*predictors must be")
+  expect_error(broken(function(lines) c("common: {prior_b: }", lines)), "r01_pooled.*prior_b must be")
+  expect_error(broken(function(lines) c("common: california", lines)), "r01_pooled.*name")
   expect_error(broken(replaced("than: r04_varying_precision", "than: r04_varying")), "r04_varying")
   expect_error(broken(replaced("interval: 0.95", "interval: 95")), "interval")
   expect_error(read_plan(withr::local_tempdir()), "hypothesis.yaml")
@@ -166,17 +172,18 @@ test_that("run_info.json says what ran, when, how long and on what, but not whos
   })
   run <- fit_run(california, "r05_report_gaussian_process", out_dir = withr::local_tempdir())
   info <- run$info
-  expect_named(info, c("plan", "run", "report", "date", "seconds_sampling", "seconds_total", "commit",
-                       "versions", "machine"))
+  expect_named(info, c("plan", "run", "report", "date", "seconds_sampling", "seconds_total", "cores_used",
+                       "commit", "versions", "machine"))
   expect_equal(info[c("plan", "run", "report")],
                list(plan = "02_california_location", run = "r05_report_gaussian_process", report = TRUE))
   expect_match(info$date, "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9:]{8}Z$")
   expect_equal(info$seconds_sampling, 12.5)
   expect_gte(info$seconds_total, 0.2)
-  expect_equal(info$commit, git_describe())
+  expect_equal(info$cores_used, 4)   # one per chain, however many the computer has
+  expect_equal(info$commit, "1ebd188")
   expect_named(info$versions, c("R", "brms", "rstan", "StanHeaders", "loo", "posterior", "mgcv"))
   expect_equal(info$versions$brms, as.character(packageVersion("brms")))
-  expect_named(info$machine, c("system", "cpu", "cores"))
+  expect_named(info$machine, c("system", "cpu"))
   text <- paste(readLines(run$paths$info), collapse = "\n")
   for (private in c(Sys.info()[["nodename"]], path.expand("~"), project_root(), tempdir())) {
     expect_no_match(text, private, fixed = TRUE)
@@ -215,6 +222,94 @@ test_that("fitting again replaces the files of an unfinished run and stops at a 
   expect_setequal(list.files(again$folder), c("model.yaml", "sampling.yaml", "fit.rds", "draws.rds",
                                               "diagnostics.json", "run_info.json"))
   expect_equal(again$diagnostics$max_rhat, 1.002)
+})
+
+test_that("a run that another job finished in the meantime is not overwritten", {
+  out <- withr::local_tempdir()
+  folder <- file.path(out, "r01_pooled")
+  without_stan(fit_model = function(spec, sampling, prior_only = FALSE) {
+    for (file in c("diagnostics.json", "run_info.json")) writeLines("other job", file.path(folder, file))
+    simulated_fit()
+  })
+  expect_error(fit_run(us, "r01_pooled", out_dir = out), "r01_pooled is already fitted")
+  expect_equal(readLines(file.path(folder, "diagnostics.json")), "other job")
+  expect_equal(readLines(file.path(folder, "run_info.json")), "other job")
+  expect_false(file.exists(file.path(folder, "draws.rds")))
+})
+
+test_that("whatever can fail without the fit fails before sampling", {
+  sampled <- FALSE
+  record <- function(spec, sampling, prior_only = FALSE) {
+    sampled <<- TRUE
+    simulated_fit()
+  }
+  for (commit in list("unknown", "", character())) {
+    out <- withr::local_tempdir()
+    without_stan(fit_model = record, git_describe = function(...) commit)
+    expect_error(fit_run(us, "r01_pooled", out_dir = out), "COMMIT")
+    expect_length(list.files(out), 0)
+  }
+  local({
+    without_stan(fit_model = record, machine_info = function() stop("no machine"))
+    expect_error(fit_run(us, "r01_pooled", out_dir = withr::local_tempdir()), "no machine")
+  })
+  expect_false(sampled)
+})
+
+# what fit_run() gives to brms::brm(), which is replaced by a recorder
+arguments_for_brm <- function(plan, label) {
+  known <- names(formals(brms::brm))
+  recorded <- NULL
+  # check_priors() has its own tests and takes most of the time
+  without_stan(model_spec = model_spec, fit_model = fit_model, check_priors = function(spec) character())
+  local_mocked_bindings(brm = function(formula, ...) {
+    recorded <<- list(formula = formula, ...)
+    posterior::as_draws_array(array(0, c(10, list(...)$chains, 1), list(NULL, NULL, "b_Intercept")))
+  }, .package = "brms")
+  fit_run(plan, label, out_dir = withr::local_tempdir())
+  # brm() hands an argument that it does not know to Stan, which ignores it
+  expect_length(setdiff(names(recorded), known), 0)
+  recorded
+}
+
+test_that("brms::brm gets the model, the priors, the data and the sampler settings of the plan", {
+  # so that no value is by accident the default of brms, such as half of the iterations as warm-up
+  other <- list(chains = 3, iter = 3000, warmup = 1000, adapt_delta = 0.97, max_treedepth = 11, seed = 7)
+  us$runs$r06_hierarchical$sampling <- read_settings("sampling", changes = other)
+  five <- "PctKids2Par + PctIlleg + PctFam2Par + racePctWhite + PctYoungKids2Par"
+  report <- list(chains = 4, iter = 4000, warmup = 2000, adapt_delta = 0.8, max_treedepth = 10, seed = 42)
+  cases <- list(
+    list(plan = us, label = "r06_hierarchical", rows = 1994, family = "beta", sampling = other,
+         mean = paste0("rate ~ ", five, " + (1 + ", five, " | state)"), dpars = character(),
+         priors = c("normal(-1.4, 1)", "normal(0, 4)", "gamma(2, 0.1)", "exponential(3)")),
+    list(plan = us, label = "r10_report_zero_one_inflated", rows = 1994, family = "zero_one_inflated_beta",
+         sampling = replace(report, c("iter", "warmup", "max_treedepth"), list(8000, 4000, 12)),
+         mean = paste("rate ~", five), dpars = paste(c("phi", "zoi", "coi"), "~", five),
+         priors = c("normal(-1.4, 0.1)", rep("normal(0, 4)", 4))),
+    list(plan = california, label = "r03_gaussian_process", rows = 278, family = "beta",
+         sampling = replace(report, "adapt_delta", 0.95),
+         mean = paste("rate ~ gp(east, north, scale = FALSE) +", five), dpars = character(),
+         priors = c("normal(-1, 1)", "normal(0, 2)", "gamma(2, 0.1)", "exponential(1)",
+                    "inv_gamma(1.256, 0.258)")),
+    list(plan = california, label = "r04_report_splines", rows = 278, family = "beta", sampling = report,
+         mean = paste("rate ~ s(latitude_original_scaled, bs = \"cs\", k = 10) +",
+                      "s(longitude_original_scaled, bs = \"cs\", k = 10) +", five), dpars = character(),
+         priors = c("normal(-1, 0.1)", "normal(0, 1)", "gamma(4, 0.5)", "exponential(500)")))
+  text <- function(formula) gsub("\\s+", " ", paste(deparse(formula), collapse = " "))
+  for (case in cases) {
+    given <- arguments_for_brm(case$plan, case$label)
+    planned <- c(case$plan$runs, case$plan$report_runs)[[case$label]]
+    expect_equal(text(given$formula$formula), case$mean, info = case$label)
+    expect_equal(unname(vapply(given$formula$pforms, text, "")), case$dpars, info = case$label)
+    expect_equal(given$family$family, case$family, info = case$label)
+    expect_equal(given$prior$prior, case$priors, info = case$label)
+    expect_equal(nrow(given$data), case$rows, info = case$label)
+    expect_equal(given$data, model_spec(planned$model)$data, info = case$label)
+    sampler <- c(given[c("chains", "iter", "warmup")], given$control, given["seed"])
+    expect_equal(sampler, case$sampling, info = case$label)
+    expect_equal(given$cores, given$chains, info = case$label)
+    expect_equal(given$sample_prior, "no", info = case$label)
+  }
 })
 
 test_that("a wrong label stops, lists the labels and writes nothing", {

@@ -81,7 +81,10 @@ test_that("the limits are those of the settings", {
   draws <- simulated_draws(parameters)
   strict <- function(...) read_settings("evaluation", changes = list(...))
   expect_false(check_convergence(draws, 0, 0, strict(ess_min = 1e6))$passed)
-  expect_false(check_convergence(draws, 0, 0, strict(rhat_max = 1))$passed)
+  result <- check_convergence(draws, 0, 0, strict(rhat_max = 1, ess_min = 300))
+  expect_false(result$passed)
+  # recorded, because the settings can change after the fit
+  expect_equal(result[c("rhat_max", "ess_min")], list(rhat_max = 1, ess_min = 300))
 })
 
 test_that("the bulk and the tail ESS both have to reach the limit", {
@@ -111,6 +114,9 @@ test_that("compact draws are every k-th of every chain, with chain and iteration
   row <- which(compact$chain == 3 & compact$iteration == 40)
   drawn <- as.numeric(draws[40, 3, "r_state[1,Intercept]"])
   expect_equal(compact[row, "r_state[1,Intercept]"], signif(drawn, 4))
+  # lp__ is in the hundreds or thousands and changes by single units: 4 digits would hide that
+  draws[, , "lp__"] <- draws[, , "lp__"] + 1473.8
+  expect_equal(compact_draws(draws)[row, "lp__"], round(as.numeric(draws[40, 3, "lp__"]), 2))
   # never more than n, and all if there are fewer
   expect_equal(nrow(compact_draws(draws, n = 900)), 800)
   expect_equal(nrow(compact_draws(draws, n = 1e5)), 4000)
@@ -165,7 +171,8 @@ test_that("diagnose reads a real fit, and ess_min of 1e6 fails it", {
   skip_if_not_slow()
   result <- diagnose(small_fit(), evaluation)
   expect_named(result, c("max_rhat", "worst_rhat", "min_bulk_ess", "worst_bulk_ess", "min_tail_ess",
-                         "worst_tail_ess", "divergent", "max_treedepth_hits", "passed"))
+                         "worst_tail_ess", "divergent", "max_treedepth_hits", "rhat_max", "ess_min",
+                         "passed"))
   expect_lt(result$max_rhat, 1.05)
   expect_gt(result$min_bulk_ess, 100)
   strict <- diagnose(small_fit(), read_settings("evaluation", changes = list(ess_min = 1e6)))
@@ -176,7 +183,7 @@ test_that("diagnose reads a real fit, and ess_min of 1e6 fails it", {
 test_that("a run folder holds the records of a real fit, with draws under 2 MB", {
   skip_if_not_slow()
   local_mocked_bindings(fit_model = function(spec, sampling, prior_only = FALSE) small_fit(),
-                        .package = "crimebayes")
+                        git_describe = function(...) "1ebd188", .package = "crimebayes")
   plan <- read_plan(file.path(read_settings("paths")$experiments_dir, "01_us_models"))
   run <- fit_run(plan, "r01_pooled", out_dir = withr::local_tempdir())
   expect_equal(run$diagnostics, diagnose(small_fit(), evaluation))

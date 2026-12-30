@@ -62,23 +62,24 @@ check_convergence <- function(draws, divergent, max_treedepth_hits, evaluation) 
        min_bulk_ess = bulk$value, worst_bulk_ess = bulk$parameter,
        min_tail_ess = tail$value, worst_tail_ess = tail$parameter,
        divergent = divergent, max_treedepth_hits = max_treedepth_hits,
+       rhat_max = evaluation$rhat_max, ess_min = evaluation$ess_min,
        passed = isTRUE(rhat$value <= evaluation$rhat_max && bulk$value >= evaluation$ess_min &&
                          tail$value >= evaluation$ess_min && divergent == 0))
 }
 
 #' The convergence check of a fit, with the limits of section evaluation: largest Rhat and smallest bulk and
 #' tail ESS over all parameters, each with the name of the parameter (`worst_...`), the numbers of divergent
-#' transitions and of those that reached the largest treedepth, and `passed`. Not checked are lp__ and
-#' lprior, which are no parameters, and entries that are fixed by construction. A value is NA, and the check
-#' not passed, if a parameter does not move at all.
+#' transitions and of those that reached the largest treedepth, the limits `rhat_max` and `ess_min`, and
+#' `passed`. Not checked are lp__ and lprior, which are no parameters, and entries that are fixed by
+#' construction. A value is NA, and the check not passed, if a parameter does not move at all.
 diagnose <- function(fit, evaluation) {
   check_convergence(posterior::as_draws_array(fit), rstan::get_num_divergent(fit$fit),
                     rstan::get_num_max_treedepth(fit$fit), evaluation)
 }
 
 #' At most `n` draws as a data frame: `chain`, `iteration` (after warm-up) and one column per parameter, with
-#' 4 significant digits. Every k-th draw of each chain. Left out are lprior and the effects of the single
-#' communities in a Gaussian process (zgp_...), which would be most of the file.
+#' 4 significant digits (lp__: 2 decimals). Every k-th draw of each chain. Left out are lprior and the effects
+#' of the single communities in a Gaussian process (zgp_...), which would be most of the file.
 compact_draws <- function(fit, n = 1000) {
   draws <- unclass(posterior::as_draws_array(fit))
   parameters <- dimnames(draws)[[3]]
@@ -86,8 +87,10 @@ compact_draws <- function(fit, n = 1000) {
   chains <- dim(draws)[2]
   k <- max(1, ceiling(dim(draws)[1] * chains / n))
   kept <- seq(k, dim(draws)[1], by = k)
-  values <- matrix(signif(draws[kept, , parameters], 4), ncol = length(parameters),
-                   dimnames = list(NULL, parameters))
+  exact <- matrix(draws[kept, , parameters], ncol = length(parameters), dimnames = list(NULL, parameters))
+  values <- signif(exact, 4)
+  # lp__ is a large number of which only the changes matter
+  values[, parameters == "lp__"] <- round(exact[, parameters == "lp__"], 2)
   data.frame(chain = rep(seq_len(chains), each = length(kept)), iteration = rep(kept, chains), values,
              check.names = FALSE)
 }
