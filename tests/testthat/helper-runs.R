@@ -5,12 +5,29 @@
 
 plan_of <- function(name) read_plan(file.path(read_settings("paths")$experiments_dir, name))
 
-# The data of a plan. Each file is read once, when a test first asks for it: the tests need them many times.
+# The table "us" or "california". Each file is read once, when a test first asks for it: the tests need them
+# many times.
 data_read <- new.env()
-data_of <- function(plan) {
-  name <- plan$runs[[1]]$model$data
+data_once <- function(name) {
   if (is.null(data_read[[name]])) data_read[[name]] <- load_data(name)
   data_read[[name]]
+}
+data_of <- function(plan) data_once(plan$runs[[1]]$model$data)
+
+# For the rest of a test file, load_data() gives the tables that were read once. Not for tests of the reading
+# itself, or in another project.
+keep_data_in_memory <- function(.env = parent.frame()) {
+  for (name in c("us", "california")) data_once(name)
+  local_mocked_bindings(load_data = function(data) data_read[[data]], .package = "crimebayes", .env = .env)
+}
+
+# For the rest of a test, configs/evaluation.yaml has another `interval`
+with_interval <- function(interval, .env = parent.frame()) {
+  settings <- read_settings
+  local_mocked_bindings(read_settings = function(section, ...) {
+    if (section != "evaluation") return(settings(section, ...))
+    settings(section, changes = list(interval = interval))
+  }, .package = "crimebayes", .env = .env)
 }
 
 # Made-up scores of the communities of a plan. `better` is added to every score, on average.

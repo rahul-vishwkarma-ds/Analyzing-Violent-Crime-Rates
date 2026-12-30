@@ -3,6 +3,8 @@
 # September 2026; archive/rerun_2026/scripts/extract_references.R made them.
 #   Rscript -e 'pkgload::load_all(quiet = TRUE); testthat::test_file("tests/testthat/test-models.R")'
 
+keep_data_in_memory()
+
 spec_with <- function(...) model_spec(read_settings("model", changes = list(...)))
 report_specs <- lapply(report_settings, function(changes) do.call(spec_with, changes))
 
@@ -158,17 +160,26 @@ test_that("check_priors stops if brms ignores the prior of the length scale", {
   expect_no_match(message, "prior_sdgp")
 })
 
-for (model in c("hierarchical_zero_one", "splines", "process")) {
+# The priors by class. Each is left out in only one of the models that have it: brms takes long for the code.
+left_out <- list(hierarchical_zero_one = c("Intercept", "b", "sd"), splines = c("phi", "sds"),
+                 process = c("sdgp", "lscale"))
+for (model in names(left_out)) {
   test_that(paste("check_priors notices each prior that the model does not get:", model), {
     spec <- get(model)
     expect_length(check_priors(spec), 0)
     given <- spec$priors
+    expect_in(left_out[[model]], given$class)
     settings <- c(Intercept = "prior_intercept", b = "prior_b", phi = "prior_phi", sd = "prior_sd_state",
                   sds = "prior_sds", sdgp = "prior_sdgp", lscale = "prior_lscale")
-    for (row in seq_len(nrow(given))) {
-      setting <- if (nzchar(given$dpar[row])) "prior_b_dpar" else settings[[given$class[row]]]
-      spec$priors <- given[-row, ]
+    setting_of <- ifelse(nzchar(given$dpar), "prior_b_dpar", settings[given$class])
+    for (setting in unique(setting_of[given$class %in% left_out[[model]]])) {
+      left <- setting_of == setting
+      spec$priors <- given[!left, ]
       message <- conditionMessage(expect_error(check_priors(spec), setting))
+      # once for each of the parameters phi, zoi and coi
+      if (setting == "prior_b_dpar") {
+        for (dpar in given$dpar[left]) expect_match(message, paste0("not used for b_", dpar))
+      }
       # and blames no other setting
       named <- regmatches(message, gregexpr("prior_[a-z_]+(?= = )", message, perl = TRUE))[[1]]
       expect_setequal(named, setting)
