@@ -1,5 +1,6 @@
 # One model. Read by read_settings("model"). The defaults are the corrected pooled US model with five
-# predictors; a run changes what differs. Priors are written in brms syntax.
+# predictors; a run changes what differs. Priors are written in brms syntax, as one density with its numbers:
+# check_priors() cannot find constant(...) or horseshoe(...) in the Stan code and stops.
 
 data: us                      # us, california
 predictors: five              # five, ten, filtered (the five that pass the correlation filter)
@@ -15,7 +16,9 @@ prior_b: "normal(0, 4)"                # coefficients of the mean
 prior_phi: "gamma(2, 0.1)"             # precision, if constant
 prior_b_dpar: "normal(0, 2)"           # coefficients of precision, zoi and coi
 prior_sd_state: "exponential(3)"       # spread between the states
-prior_sds: "exponential(1)"            # wiggliness of the splines
+# size of the splines. So small because their basis columns have values up to 200: the effect on the logit
+# scale is then about as large as that of the Gaussian process
+prior_sds: "exponential(100)"
 prior_sdgp: "exponential(1)"           # size of the Gaussian process
 prior_lscale: "inv_gamma(1.256, 0.258)"   # length scale in 100 km: 1 % below 5 km, 1 % above 900 km
 lscale_prior_level: parameter         # parameter (brms uses it), class (as in the report)

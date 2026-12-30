@@ -34,7 +34,7 @@ test_that("the default model is the corrected pooled US model with five predicto
   expect_equal(model$prior_phi, "gamma(2, 0.1)")
   expect_equal(model$prior_b_dpar, "normal(0, 2)")
   expect_equal(model$prior_sd_state, "exponential(3)")
-  expect_equal(model$prior_sds, "exponential(1)")
+  expect_equal(model$prior_sds, "exponential(100)")
   expect_equal(model$prior_sdgp, "exponential(1)")
   expect_equal(model$prior_lscale, "inv_gamma(1.256, 0.258)")
   expect_equal(model$lscale_prior_level, "parameter")

@@ -13,6 +13,9 @@ california_with <- function(...) {
 no_location <- california_with()
 splines <- california_with(location = "splines")
 process <- california_with(location = "gaussian_process")
+# together with the two above, it has every term that a prior of the settings can belong to
+hierarchical_zero_one <- spec_with(response = "zero_one_inflated_beta", precision = "by_predictors",
+                                   state_effects = TRUE)
 
 reference <- function(model, type) {
   file.path(project_root(), "tests", "testthat", "reference", paste0(model, ".", type))
@@ -46,9 +49,9 @@ for (model in c("pooled_model5", "pooled_model10", "hierarchical_model", "gp_mod
 test_that("the report's settings give the Stan data of the saved fit cs_model", {
   now <- stan_data(report_specs$cs_model)
   saved <- readRDS(reference("cs_model", "rds"))
-  splines <- c("Zs_1_1", "Zs_2_1")
+  basis <- c("Zs_1_1", "Zs_2_1")
   expect_identical(names(now), names(saved))
-  expect_equal(now[setdiff(names(now), splines)], saved[setdiff(names(saved), splines)], tolerance = 1e-10)
+  expect_equal(now[setdiff(names(now), basis)], saved[setdiff(names(saved), basis)], tolerance = 1e-10)
 
   # the original call on the original table, with the list of knots that mgcv does not use
   old <- read.csv(file.path(project_root(), "archive", "rerun_2026", "data", "processed_data",
@@ -59,13 +62,13 @@ test_that("the report's settings give the Stan data of the saved fit cs_model", 
     ViolentCrimesPerPop ~ s(Latitude_scaled, bs = "cs") + s(Longitude_scaled, bs = "cs") + PctKids2Par +
       PctIlleg + PctFam2Par + racePctWhite + PctYoungKids2Par,
     data = old, family = "beta", knots = knots))
-  expect_equal(now[splines], original[splines], tolerance = 1e-10)
+  expect_equal(now[basis], original[basis], tolerance = 1e-10)
 
   # The splines "cs" of mgcv take the eigenvectors of a double eigenvalue as the linear algebra library gives
   # them. Another library may give others, to the same call: then the saved columns cannot be compared.
-  skip_if_not(isTRUE(all.equal(original[splines], saved[splines], tolerance = 1e-10)),
+  skip_if_not(isTRUE(all.equal(original[basis], saved[basis], tolerance = 1e-10)),
               "the original call gives other spline columns on this computer than in the saved fit")
-  expect_equal(now[splines], saved[splines], tolerance = 1e-10)
+  expect_equal(now[basis], saved[basis], tolerance = 1e-10)
 })
 
 test_that("the zero-one-inflated model sees the published zeros and ones, which the saved fit did not", {
@@ -98,15 +101,13 @@ test_that("the corrected US models have the planned priors", {
   expect_setequal(priors_in(spec_with()), pooled)
   expect_setequal(priors_in(spec_with(precision = "by_predictors")), c(pooled[1:2], varying))
   expect_setequal(priors_in(spec_with(state_effects = TRUE)), c(pooled, states))
-  expect_setequal(priors_in(spec_with(response = "zero_one_inflated_beta", precision = "by_predictors",
-                                      state_effects = TRUE)),
-                  c(pooled[1:2], varying, zero_one, states))
+  expect_setequal(priors_in(hierarchical_zero_one), c(pooled[1:2], varying, zero_one, states))
 })
 
 test_that("the corrected California models share the priors for intercept, coefficients and precision", {
   shared <- c("normal_lpdf(b|0,2)", "normal_lpdf(Intercept|-1,1)", "gamma_lpdf(phi|2,0.1)")
   expect_setequal(priors_in(no_location), shared)
-  expect_setequal(priors_in(splines), c(shared, "exponential_lpdf(sds_1|1)", "exponential_lpdf(sds_2|1)"))
+  expect_setequal(priors_in(splines), c(shared, "exponential_lpdf(sds_1|100)", "exponential_lpdf(sds_2|100)"))
   expect_setequal(priors_in(process), c(shared, "exponential_lpdf(sdgp_1|1)",
                                         "inv_gamma_lpdf(lscale_1[1][1]|1.256,0.258)"))
 })
@@ -157,6 +158,33 @@ test_that("check_priors stops if brms ignores the prior of the length scale", {
   expect_no_match(message, "prior_sdgp")
 })
 
+for (model in c("hierarchical_zero_one", "splines", "process")) {
+  test_that(paste("check_priors notices each prior that the model does not get:", model), {
+    spec <- get(model)
+    expect_length(check_priors(spec), 0)
+    given <- spec$priors
+    settings <- c(Intercept = "prior_intercept", b = "prior_b", phi = "prior_phi", sd = "prior_sd_state",
+                  sds = "prior_sds", sdgp = "prior_sdgp", lscale = "prior_lscale")
+    for (row in seq_len(nrow(given))) {
+      setting <- if (nzchar(given$dpar[row])) "prior_b_dpar" else settings[[given$class[row]]]
+      spec$priors <- given[-row, ]
+      message <- conditionMessage(expect_error(check_priors(spec), setting))
+      # and blames no other setting
+      named <- regmatches(message, gregexpr("prior_[a-z_]+(?= = )", message, perl = TRUE))[[1]]
+      expect_setequal(named, setting)
+    }
+  })
+}
+
+test_that("check_priors shows what the code has if one coefficient has a prior of its own", {
+  spec <- no_location
+  spec$priors <- spec$priors + brms::set_prior("normal(0, 1)", class = "b", coef = "PctIlleg")
+  message <- conditionMessage(expect_error(check_priors(spec), "prior_b = normal\\(0, 2\\)"))
+  expect_match(message, "normal_lpdf(b[1] | 0, 2)", fixed = TRUE)
+  expect_match(message, "normal_lpdf(b[2] | 0, 1)", fixed = TRUE)
+  expect_no_match(message, "no prior")
+})
+
 test_that("check_priors names every prior that is missing or has another distribution", {
   spec <- splines
   spec$priors <- spec$priors[!spec$priors$class %in% c("sds", "phi"), ]
@@ -171,11 +199,18 @@ test_that("check_priors names every prior that is missing or has another distrib
 })
 
 test_that("check_priors accepts the models of the report and notes its one prior that brms does not use", {
-  for (spec in c(report_specs[names(report_specs) != "gp_model"], list(no_location, splines, process))) {
-    expect_length(check_priors(spec), 0)
-  }
+  for (spec in report_specs[names(report_specs) != "gp_model"]) expect_length(check_priors(spec), 0)
   note <- without_class_warning(check_priors(report_specs$gp_model))
   expect_length(note, 1)
   expect_match(note, "prior_lscale = exponential(2)", fixed = TRUE)
   expect_match(note, "1.494197, 0.056607", fixed = TRUE)
+})
+
+test_that("the unused prior of the report is accepted only as long as the model has it", {
+  of_lscale <- report_specs$gp_model$priors$class == "lscale"
+  without <- changed <- report_specs$gp_model
+  without$priors <- without$priors[!of_lscale, ]
+  expect_error(check_priors(without), "prior_lscale = exponential\\(2\\)")
+  changed$priors$prior[of_lscale] <- "exponential(3)"
+  expect_error(without_class_warning(check_priors(changed)), "prior_lscale = exponential\\(2\\)")
 })

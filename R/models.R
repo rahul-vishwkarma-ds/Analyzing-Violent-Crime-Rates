@@ -5,7 +5,8 @@
 #   check_priors(spec)                              # stops if brms does not use a prior of the settings
 #
 # brms sets some priors itself and then ignores the one it was given: the report's prior for the length scale
-# of the Gaussian process was never used. So check_priors() runs before every fit.
+# of the Gaussian process was never used. So check_priors() runs before every fit. It knows priors that are
+# one density, name(numbers), but not constant() or horseshoe().
 #
 # The report's spline model also passed a list of `knots` to brms. Its names match no variable, so mgcv
 # ignored it and placed its 10 default knots. It is left out here; `spline_knots: 10` gives the same splines.
@@ -74,9 +75,10 @@ prior_places <- function(settings) {
 #' table. `rate` is the response: moved inside (0, 1) for the beta response, as published for the
 #' zero-one-inflated one. `published_rate`, `community` and `state` are there for scores and plots.
 model_spec <- function(settings) {
-  table <- load_data(settings$data)
+  us <- load_data("us")
+  table <- if (settings$data == "us") us else load_data(settings$data)
   # the sets are defined on the US data, for the models of California too
-  predictors <- predictor_set(load_data("us"), settings$predictors)
+  predictors <- predictor_set(us, settings$predictors)
   rate <- switch(settings$response,
                  beta = clamp_rate(table$rate, read_settings("data")$clamp_epsilon),
                  zero_one_inflated_beta = table$rate)
@@ -99,6 +101,15 @@ stan_priors <- function(spec) {
   gsub("\\s+", " ", statements)   # a truncated prior goes over two lines
 }
 
+# The one prior that may be ignored: the report gave its prior for the length scale to the whole class, where
+# the default of brms for the parameter wins. The report's run has to repeat exactly this, and does so only
+# as long as this row is among the priors.
+is_class_lscale <- function(place, spec) {
+  given <- spec$priors
+  place$setting == "prior_lscale" && spec$settings$lscale_prior_level == "class" &&
+    any(given$class == "lscale" & given$coef == "" & given$prior == spec$settings$prior_lscale)
+}
+
 #' Compare every prior that the settings name, for the terms the model has, with the Stan code. Stops and
 #' names those that are not in it. Returns notes on accepted exceptions as a character vector, usually empty.
 check_priors <- function(spec) {
@@ -111,15 +122,16 @@ check_priors <- function(spec) {
       # "normal(0, 4)" for b is "lprior += normal_lpdf(b | 0, 4);" in Stan
       wanted <- sub("(", paste0("_lpdf(", parameter, "|"), gsub(" ", "", prior), fixed = TRUE)
       if (any(startsWith(in_code, paste0("lprior+=", wanted)))) next
-      found <- statements[grepl(paste0("(", parameter, "|"), in_code, fixed = TRUE)]
+      # b as a whole, or b[1], b[2], ... if one coefficient has a prior of its own
+      has_parameter <- function(end) grepl(paste0("(", parameter, end), in_code, fixed = TRUE)
+      found <- statements[has_parameter("|") | has_parameter("[")]
       text <- paste0(place$setting, " = ", prior, " is not used for ", parameter, "; the Stan code has ",
-                     if (length(found) > 0) found else "no prior for it")
-      # The one accepted case: the report gave its prior for the length scale to the whole class, where the
-      # default of brms for the parameter wins. The report's run has to repeat exactly this.
-      accepted <- place$setting == "prior_lscale" && spec$settings$lscale_prior_level == "class"
-      if (accepted) notes <- c(notes, text) else problems <- c(problems, text)
+                     if (length(found) > 0) paste(found, collapse = " ") else "no prior for it")
+      if (is_class_lscale(place, spec)) notes <- c(notes, text) else problems <- c(problems, text)
     }
   }
-  if (length(problems) > 0) stop("brms ignores priors of the settings: ", paste(problems, collapse = " "))
+  if (length(problems) > 0) {
+    stop("brms ignores priors of the settings:\n  ", paste(problems, collapse = "\n  "))
+  }
   notes
 }
