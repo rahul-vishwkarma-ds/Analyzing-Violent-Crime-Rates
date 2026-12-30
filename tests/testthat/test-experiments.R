@@ -337,10 +337,11 @@ test_that("check_run stops and names the setting that differs from the plan", {
   message <- conditionMessage(expect_error(check_run(us, "r06_hierarchical", out_dir = out)))
   expect_match(message, "prior_b is normal(0, 2), but the plan has normal(0, 4)", fixed = TRUE)
   expect_no_match(message, "adapt_delta")
-  changed("sampling", "adapt_delta", 0.99)
+  changed("sampling", "adapt_delta", 0.97)
   message <- conditionMessage(expect_error(check_run(us, "r06_hierarchical", out_dir = out)))
   expect_match(message, "prior_b is normal(0, 2)", fixed = TRUE)
-  expect_match(message, "adapt_delta is 0.99, but the plan has 0.95", fixed = TRUE)
+  planned <- us$runs$r06_hierarchical$sampling$adapt_delta   # not a number: a second attempt changes it
+  expect_match(message, paste("adapt_delta is 0.97, but the plan has", planned), fixed = TRUE)
 })
 
 test_that("a run without its fit, as in a fresh clone, opens; only the fit itself is missing", {
