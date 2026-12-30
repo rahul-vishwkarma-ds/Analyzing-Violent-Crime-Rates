@@ -102,6 +102,18 @@ test_that("the planned comparisons are those of the design", {
   expect_match(c(us$comparisons$question, california$comparisons$question), "^[A-Z].*[?]$")
 })
 
+test_that("the common changes hold for the corrected runs only, and a run can change them", {
+  common <- "common: {data: california, prior_b: \"normal(0, 3)\", prior_phi: \"gamma(1, 1)\"}"
+  plan <- read_plan(edited_plan("01_us_models", function(lines) {
+    c(common, sub("model: {predictors: ten}", "model: {predictors: ten, prior_b: \"normal(0, 1)\"}", lines,
+                  fixed = TRUE))
+  }))
+  expect_equal(plan$runs$r01_pooled$model$prior_b, "normal(0, 3)")
+  expect_equal(plan$runs$r02_pooled_ten$model$prior_b, "normal(0, 1)")
+  expect_equal(plan$runs$r02_pooled_ten$model$prior_phi, "gamma(1, 1)")
+  expect_equal(plan$report_runs$r10_report_zero_one_inflated$model$data, "us")
+})
+
 test_that("a plan with a mistake stops and the message says where", {
   replaced <- function(old, new) function(lines) sub(old, new, lines)
   broken <- function(edit) read_plan(edited_plan("01_us_models", edit))

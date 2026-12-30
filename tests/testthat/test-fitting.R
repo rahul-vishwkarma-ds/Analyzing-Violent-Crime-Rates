@@ -84,6 +84,23 @@ test_that("the limits are those of the settings", {
   expect_false(check_convergence(draws, 0, 0, strict(rhat_max = 1))$passed)
 })
 
+test_that("the bulk and the tail ESS both have to reach the limit", {
+  independent <- simulated_draws("b_Intercept")
+  # blocks of small and large values: the extreme ones come in groups, the middle is as before
+  poor_tail <- independent * rep(c(1, 3), each = 50, length.out = 1000)
+  # each draw keeps half of the one before
+  poor_bulk <- independent
+  poor_bulk[] <- apply(unclass(independent), 2:3, stats::filter, filter = 0.5, method = "recursive")
+  for (draws in list(poor_tail, poor_bulk)) {
+    ess <- unlist(check(draws)[c("min_bulk_ess", "min_tail_ess")])
+    limit <- function(ess_min) read_settings("evaluation", changes = list(ess_min = ess_min))
+    expect_false(check_convergence(draws, 0, 0, limit(mean(ess)))$passed)
+    expect_true(check_convergence(draws, 0, 0, limit(min(ess) - 1))$passed)
+  }
+  expect_lt(check(poor_tail)$min_tail_ess, check(poor_tail)$min_bulk_ess)
+  expect_lt(check(poor_bulk)$min_bulk_ess, check(poor_bulk)$min_tail_ess)
+})
+
 test_that("compact draws are every k-th of every chain, with chain and iteration", {
   draws <- simulated_draws(c("b_Intercept", "r_state[1,Intercept]", "zgp_gpeastnorth[1]", "lprior", "lp__"))
   compact <- compact_draws(draws, n = 1000)
