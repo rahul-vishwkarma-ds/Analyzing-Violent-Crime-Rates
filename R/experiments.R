@@ -15,8 +15,12 @@
 #   if (run$metrics$needs_kfold) evaluate_kfold(run, cores = 16)
 #
 #   compare_plan(plan)                                       # comparison.json, from the records of all runs
+#
+# Runs and comparisons that were added after the planned comparisons had been made stand in the plan under
+# `later_runs` and `later_comparisons`. They are exploratory: none of them decides on the statement.
 
-PLAN_KEYS <- c("statement", "common", "runs", "report_runs", "comparisons")
+PLAN_KEYS <- c("statement", "common", "runs", "report_runs", "comparisons", "later_runs", "later_comparisons")
+OPTIONAL_PLAN_KEYS <- c("common", "later_runs", "later_comparisons")
 COMPARISON_KEYS <- c("better", "than", "question", "interval", "decides")
 
 # What a run folder holds. run_info.json is written last and marks the fit as finished, metrics.json does the
@@ -46,7 +50,8 @@ check_keys <- function(given, allowed, where, needed = allowed) {
   if (length(missing) > 0) stop(where, ": missing keys: ", paste(missing, collapse = ", "), call. = FALSE)
 }
 
-# One entry of `runs` or `report_runs`: its line of text and the full settings, with the changes of the plan
+# One entry of `runs`, `report_runs` or `later_runs`: its line of text and the full settings, with the changes
+# of the plan
 planned_run <- function(entry, common, where) {
   check_keys(entry, c("what", "model", "sampling"), where, needed = "what")
   # Of a key that is in both, the last value counts, that of the run. Not modifyList(): it drops an empty
@@ -59,34 +64,39 @@ planned_run <- function(entry, common, where) {
     error = function(e) stop(where, ": ", conditionMessage(e), call. = FALSE))
 }
 
-# The planned comparisons as a data frame with the columns COMPARISON_KEYS. `decides`, whether a comparison
-# decides on the statement, is FALSE if the file does not say it.
-planned_comparisons <- function(entries, labels, file) {
+# The entries of `comparisons` or, if not `planned`, of `later_comparisons`, as a data frame with the columns
+# COMPARISON_KEYS and `planned`; `labels` are the runs that they may name. `decides`, whether a comparison
+# decides on the statement, is FALSE if the file does not say it. A later one cannot say it.
+listed_comparisons <- function(entries, labels, file, planned) {
+  needed <- setdiff(COMPARISON_KEYS, "decides")
   rows <- lapply(seq_along(entries), function(i) {
     entry <- entries[[i]]
-    where <- paste0(file, ", comparison ", i)
-    check_keys(entry, COMPARISON_KEYS, where, needed = setdiff(COMPARISON_KEYS, "decides"))
+    where <- paste0(file, if (planned) ", comparison " else ", later comparison ", i)
+    check_keys(entry, if (planned) COMPARISON_KEYS else needed, where, needed = needed)
     if (!"decides" %in% names(entry)) entry$decides <- FALSE
     unknown <- setdiff(c(entry$better, entry$than), labels)
-    if (length(unknown) > 0) stop(where, ": there is no run ", paste(unknown, collapse = ", "), call. = FALSE)
+    if (length(unknown) > 0) {
+      stop(where, ": there is no ", if (planned) "planned ", "run ", paste(unknown, collapse = ", "),
+           call. = FALSE)
+    }
     if (!a_share$ok(entry$interval)) stop(where, ": interval must be ", a_share$expected, call. = FALSE)
     if (!a_flag$ok(entry$decides)) stop(where, ": decides must be ", a_flag$expected, call. = FALSE)
-    as.data.frame(entry[COMPARISON_KEYS])
+    data.frame(entry[COMPARISON_KEYS], planned = planned)
   })
-  comparisons <- do.call(rbind, rows)
-  if (!any(comparisons$decides)) stop(file, ": no comparison with decides: true decides on the statement")
-  comparisons
+  do.call(rbind, rows)
 }
 
 #' Read <folder>/hypothesis.yaml. Returns a list of class crime_plan: `name` and `folder` of the plan,
-#' `statement`, `runs` and `report_runs` (by label: `what`, `model`, `sampling`; settings are complete, with
-#' the changes of the plan) and `comparisons`, a data frame. A mistake in the file is an error.
+#' `statement`, `runs`, `report_runs` and `later_runs` (by label: `what`, `model`, `sampling`; settings are
+#' complete, with the changes of the plan) and `comparisons`, a data frame: first the planned ones, then the
+#' later ones, told apart by the column `planned`. A mistake in the file is an error.
 read_plan <- function(folder) {
   file <- file.path(folder, "hypothesis.yaml")
   if (!file.exists(file)) stop("no plan: there is no file ", file)
   plan <- yaml::read_yaml(file)
-  check_keys(plan, PLAN_KEYS, file, needed = setdiff(PLAN_KEYS, "common"))
-  labels <- c(names(plan$runs), names(plan$report_runs))
+  check_keys(plan, PLAN_KEYS, file, needed = setdiff(PLAN_KEYS, OPTIONAL_PLAN_KEYS))
+  planned_labels <- c(names(plan$runs), names(plan$report_runs))
+  labels <- c(planned_labels, names(plan$later_runs))
   wrong <- grep("^r[0-9]{2}_[a-z0-9_]+$", labels, value = TRUE, invert = TRUE)
   if (length(wrong) > 0) stop(file, ": a label must look like r01_pooled, not ", wrong[1])
   if (anyDuplicated(labels)) stop(file, ": ", labels[anyDuplicated(labels)], " is there twice")
@@ -94,17 +104,26 @@ read_plan <- function(folder) {
   runs <- function(entries, common = list()) {
     Map(function(entry, label) planned_run(entry, common, paste0(file, ", ", label)), entries, names(entries))
   }
+  # a planned comparison cannot be about a run that was added later
+  comparisons <- listed_comparisons(plan$comparisons, planned_labels, file, planned = TRUE)
+  if (!any(comparisons$decides)) stop(file, ": no comparison with decides: true decides on the statement")
+  later <- listed_comparisons(plan$later_comparisons, labels, file, planned = FALSE)
   folder <- normalizePath(folder)
   structure(list(name = basename(folder), folder = folder, statement = plan$statement,
                  runs = runs(plan$runs, plan$common),        # `common` holds for the corrected models only
                  report_runs = runs(plan$report_runs),
-                 comparisons = planned_comparisons(plan$comparisons, labels, file)),
+                 later_runs = runs(plan$later_runs, plan$common),
+                 comparisons = rbind(comparisons, later)),
             class = "crime_plan")
 }
 
-# The run `label` of the plan, corrected or report's; stops with the list of labels if there is none
+# All runs of a plan, and those with corrected models: a later run is treated like a planned one
+all_runs <- function(plan) c(plan$runs, plan$report_runs, plan$later_runs)
+corrected_runs <- function(plan) c(plan$runs, plan$later_runs)
+
+# The run `label` of the plan; stops with the list of labels if there is none
 find_run <- function(plan, label) {
-  runs <- c(plan$runs, plan$report_runs)
+  runs <- all_runs(plan)
   if (!label %in% names(runs)) {
     stop("no run '", label, "' in ", plan$name, "; there are: ", paste(names(runs), collapse = ", "))
   }
@@ -326,14 +345,15 @@ out_option <- function(plan, out_dir) {
   if (normalizePath(out_dir, mustWork = FALSE) != plan$folder) c("--out", relative_to_project(out_dir))
 }
 
-#' Make the planned comparisons from the records of the runs in `out_dir` and write <out_dir>/comparison.json:
-#' `plan`, `statement`, `statement_shown`, `comparisons` (a data frame: the columns of the plan and those of
-#' compare_runs(), `_better` and `_than` in place of `_a` and `_b`), `date` and `commit`. The statement is
-#' shown if at least one of the comparisons that decide is shown and its interval lies above 0. Stops if a run
-#' is missing or was fitted with other settings, or if folds are missing. Needs no fit.rds. Returns the
-#' record.
+#' Make the comparisons of a plan from the records of the runs in `out_dir` and write
+#' <out_dir>/comparison.json: `plan`, `statement`, `statement_shown`, `comparisons` (a data frame: the
+#' columns of the plan and those of compare_runs(), `_better` and `_than` in place of `_a` and `_b`), `date`
+#' and `commit`. The statement is shown if at least one of the comparisons that decide is shown and its
+#' interval lies above 0; a comparison that was added later (`planned` is FALSE) never decides. Stops if a run
+#' is missing, also a later one, or was fitted with other settings, or if folds are missing. Needs no fit.rds.
+#' Returns the record.
 compare_plan <- function(plan, out_dir = plan$folder) {
-  labels <- names(c(plan$runs, plan$report_runs))
+  labels <- names(all_runs(plan))
   runs <- lapply(setNames(labels, labels), function(label) open_run(file.path(out_dir, label)))
   finished <- vapply(runs, function(run) is_fitted(run) && is_evaluated(run), logical(1))
   if (!all(finished)) {
@@ -341,18 +361,18 @@ compare_plan <- function(plan, out_dir = plan$folder) {
          hypothesis_command(plan$folder, out_option(plan, out_dir)))
   }
   for (label in labels) check_run(plan, label, out_dir)
-  stop_if_folds_missing(plan, runs[names(plan$runs)], out_dir)
+  stop_if_folds_missing(plan, runs[names(corrected_runs(plan))], out_dir)
 
-  planned <- plan$comparisons
+  listed <- plan$comparisons
   results <- Map(function(better, than, interval) {
     as.data.frame(compare_runs(runs[[better]], runs[[than]], interval))
-  }, planned$better, planned$than, planned$interval)
+  }, listed$better, listed$than, listed$interval)
   results <- do.call(rbind, unname(results))
   names(results) <- sub("_a$", "_better", sub("_b$", "_than", names(results)))
   # `shown` alone also holds for a model that is shown to be worse
   record <- list(plan = plan$name, statement = plan$statement,
-                 statement_shown = any(planned$decides & results$shown & results$low > 0),
-                 comparisons = data.frame(planned, results),
+                 statement_shown = any(listed$decides & results$shown & results$low > 0),
+                 comparisons = data.frame(listed, results),
                  date = date_to_record(), commit = commit_to_record())
   write_record(record, file.path(out_dir, COMPARISON_FILE))
   record

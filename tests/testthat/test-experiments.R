@@ -65,6 +65,17 @@ test_that("the California plan has the runs of the design", {
                     r03_gaussian_process = c(data = "california", location = "gaussian_process", shared)))
 })
 
+test_that("the run that was added later is r03 but for the positions, and says that it is a later check", {
+  expect_named(california$later_runs, "r06_shuffled_positions")
+  later <- california$later_runs$r06_shuffled_positions
+  process <- california$runs$r03_gaussian_process
+  expect_equal(later$model$coordinates, "shuffled")
+  expect_equal(replace(unclass(later$model), "coordinates", "corrected"), unclass(process$model))
+  expect_equal(later$sampling, process$sampling)
+  expect_match(later$what, "^a check added after the comparisons: r03 with the positions exchanged at random")
+  expect_length(us$later_runs, 0)
+})
+
 test_that("the report's runs have the models of the saved fits", {
   saved <- c(r08_report_pooled = "pooled_model5", r09_report_pooled_ten = "pooled_model10",
              r10_report_zero_one_inflated = "zoi_model_5", r11_report_hierarchical = "hierarchical_model",
@@ -79,7 +90,7 @@ test_that("the report's runs have the models of the saved fits", {
 
 test_that("corrected runs have the sampler of configs/ or of the one second attempt, the report's its own", {
   second_attempt <- list(iter = 8000, warmup = 4000, adapt_delta = 0.99)
-  for (run in c(us$runs, california$runs)) {
+  for (run in c(corrected_runs(us), corrected_runs(california))) {
     made <- changes(run, "sampling")
     if (length(made) > 0) expect_equal(as.list(made)[names(second_attempt)], second_attempt)
     expect_true(all(names(made) %in% names(second_attempt)), info = run$what)
@@ -94,21 +105,24 @@ test_that("corrected runs have the sampler of configs/ or of the one second atte
 })
 
 test_that("every run has a line of text", {
-  for (run in c(us$runs, us$report_runs, california$runs, california$report_runs)) {
+  for (run in c(all_runs(us), all_runs(california))) {
     expect_match(run$what, "^[^\n]{10,}$")
   }
 })
 
 test_that("the planned comparisons are those of the design", {
   short <- function(plan) paste(substr(plan$comparisons$better, 1, 3), substr(plan$comparisons$than, 1, 3))
-  expect_named(us$comparisons, c("better", "than", "question", "interval", "decides"))
+  expect_named(us$comparisons, c("better", "than", "question", "interval", "decides", "planned"))
   expect_equal(short(us), c("r06 r01", "r02 r01", "r03 r01", "r04 r01", "r05 r04", "r07 r05", "r07 r06"))
   expect_equal(us$comparisons$interval, rep(0.95, 7))
-  expect_equal(short(california), c("r02 r01", "r03 r01", "r03 r02"))
-  expect_equal(california$comparisons$interval, c(0.975, 0.975, 0.95))
+  # the last two of California were added later
+  expect_equal(short(california), c("r02 r01", "r03 r01", "r03 r02", "r03 r06", "r06 r01"))
+  expect_equal(california$comparisons$interval, c(0.975, 0.975, 0.95, 0.95, 0.95))
+  expect_equal(us$comparisons$planned, rep(TRUE, 7))
+  expect_equal(california$comparisons$planned, c(TRUE, TRUE, TRUE, FALSE, FALSE))
   # those that decide about the statement; one of the two is enough for California
   expect_equal(us$comparisons$decides, rep(c(TRUE, FALSE), c(1, 6)))
-  expect_equal(california$comparisons$decides, c(TRUE, TRUE, FALSE))
+  expect_equal(california$comparisons$decides, c(TRUE, TRUE, FALSE, FALSE, FALSE))
   expect_match(c(us$comparisons$question, california$comparisons$question), "^[A-Z].*[?]$")
 })
 
@@ -144,6 +158,31 @@ test_that("a plan with a mistake stops and the message says where", {
   expect_error(broken(replaced("decides: true", "decides: 1")), "comparison 1: decides must be true or false")
   expect_error(broken(replaced("decides: true", "decides: false")), "no comparison .* decides")
   expect_error(read_plan(withr::local_tempdir()), "hypothesis.yaml")
+})
+
+test_that("a later run gets the common changes; a later comparison decides nothing", {
+  later <- function(...) read_plan(edited_plan("01_us_models", function(lines) {
+    c("common: {prior_b: \"normal(0, 3)\"}", lines, ...)
+  }))
+  run <- "later_runs: {r12_check: {what: a later check, model: {predictors: ten}}}"
+  comparison <- function(better, more = "") {
+    paste0("later_comparisons: [{better: ", better, ", than: r01_pooled, question: Why?, interval: 0.9", more,
+           "}]")
+  }
+  plan <- later(run, comparison("r12_check"))
+  expect_equal(plan$later_runs$r12_check$model$prior_b, "normal(0, 3)")
+  expect_equal(plan$later_runs$r12_check$model$predictors, "ten")
+  expect_equal(plan$comparisons[1:7, ], us$comparisons)
+  expect_equal(as.list(plan$comparisons[8, ]),
+               list(better = "r12_check", than = "r01_pooled", question = "Why?", interval = 0.9,
+                    decides = FALSE, planned = FALSE))
+  expect_error(later(run, comparison("r12_check", ", decides: true")), "later comparison 1.*decides")
+  expect_error(later(run, comparison("r13_check")), "later comparison 1.*r13_check")
+  expect_error(later(sub("r12_check", "r08_report_pooled", run)), "r08_report_pooled is there twice")
+  # what was planned cannot be about a run that was added later
+  expect_error(read_plan(edited_plan("01_us_models", function(lines) {
+    c(sub("than: r04_varying_precision", "than: r12_check", lines), run)
+  })), "comparison 5: there is no planned run r12_check")
 })
 
 test_that("a fit writes its records and marks the folder as fitted", {
@@ -306,6 +345,11 @@ test_that("brms::brm gets the model, the priors, the data and the sampler settin
          mean = paste("rate ~ gp(east, north, scale = FALSE) +", five), dpars = character(),
          priors = c("normal(-1, 1)", "normal(0, 2)", "gamma(2, 0.1)", "exponential(1)",
                     "inv_gamma(1.256, 0.258)")),
+    list(plan = california, label = "r06_shuffled_positions", rows = 278, family = "beta",
+         sampling = replace(report, "adapt_delta", 0.95),
+         mean = paste("rate ~ gp(east, north, scale = FALSE) +", five), dpars = character(),
+         priors = c("normal(-1, 1)", "normal(0, 2)", "gamma(2, 0.1)", "exponential(1)",
+                    "inv_gamma(1.256, 0.258)")),
     list(plan = california, label = "r04_report_splines", rows = 278, family = "beta", sampling = report,
          mean = paste("rate ~ s(latitude_original_scaled, bs = \"cs\", k = 10) +",
                       "s(longitude_original_scaled, bs = \"cs\", k = 10) +", five), dpars = character(),
@@ -313,7 +357,7 @@ test_that("brms::brm gets the model, the priors, the data and the sampler settin
   text <- function(formula) gsub("\\s+", " ", paste(deparse(formula), collapse = " "))
   for (case in cases) {
     given <- arguments_for_brm(case$plan, case$label)
-    planned <- c(case$plan$runs, case$plan$report_runs)[[case$label]]
+    planned <- all_runs(case$plan)[[case$label]]
     expect_equal(text(given$formula$formula), case$mean, info = case$label)
     expect_equal(unname(vapply(given$formula$pforms, text, "")), case$dpars, info = case$label)
     expect_equal(given$family$family, case$family, info = case$label)
@@ -398,7 +442,7 @@ test_that("without .git the commit comes from the file COMMIT", {
 evaluated_plan <- function(better = list(), ..., folds = list(), failed = character(),
                            out = withr::local_tempdir(.local_envir = parent.frame())) {
   metrics <- list(...)
-  for (label in names(c(california$runs, california$report_runs))) {
+  for (label in names(all_runs(california))) {
     more <- if (label %in% names(better)) better[[label]] else 0
     recorded_run(california, label, out, scores = scores_of(california, more), folds = folds[[label]],
                  metrics = as.list(metrics[[label]]), passed = !label %in% failed)
@@ -406,7 +450,7 @@ evaluated_plan <- function(better = list(), ..., folds = list(), failed = charac
   out
 }
 
-test_that("comparison.json has every planned comparison with its result", {
+test_that("comparison.json has every comparison with its result, the planned ones first", {
   local_mocked_bindings(git_describe = function(...) "1ebd188", .package = "crimebayes")
   out <- evaluated_plan(better = list(r02_splines = 0.5), r03_gaussian_process = list(high_k = 3))
   # scores that do not differ by the same number everywhere, so that there is a standard error
@@ -420,26 +464,43 @@ test_that("comparison.json has every planned comparison with its result", {
                list(plan = "02_california_location", statement = california$statement, statement_shown = TRUE,
                     commit = "1ebd188"))
   table <- written$comparisons
-  expect_named(table, c("better", "than", "question", "interval", "decides", "difference", "se", "low",
-                        "high", "factor", "shown", "marked", "scores", "high_k_better", "high_k_than",
+  expect_named(table, c("better", "than", "question", "interval", "decides", "planned", "difference", "se",
+                        "low", "high", "factor", "shown", "marked", "scores", "high_k_better", "high_k_than",
                         "refits_not_converged_better", "refits_not_converged_than"))
-  expect_equal(table[c("better", "than", "question", "interval", "decides")], california$comparisons)
-  expect_equal(table$difference, c(15, 45, 30))
+  expect_equal(table[names(california$comparisons)], california$comparisons)
+  expect_equal(table$planned, c(TRUE, TRUE, TRUE, FALSE, FALSE))
+  expect_equal(table$difference, c(15, 45, 30, 45, 0))
   # 30 differences of 1 or 2; the interval of the second comparison has 97.5 %, that of the third 95 %
   se <- sqrt(30) * sd(rep(1:2, 15))
   expect_equal(table$se[2:3], c(se, se))
   expect_equal(table$low[2:3], c(45 - 2.241403 * se, 30 - 1.959964 * se), tolerance = 1e-6)
-  expect_equal(table$factor, exp(c(0.5, 1.5, 1)))
-  expect_equal(table$high_k_better, c(0, 3, 3))
-  expect_equal(table$high_k_than, c(0, 0, 0))
-  expect_equal(table$scores, rep("importance_sampling", 3))
+  expect_equal(table$factor, exp(c(0.5, 1.5, 1, 1.5, 0)))
+  expect_equal(table$high_k_better, c(0, 3, 3, 3, 0))
+  expect_equal(table$high_k_than, rep(0, 5))
+  expect_equal(table$scores, rep("importance_sampling", 5))
+})
+
+test_that("the later comparisons change nothing about the planned ones and the statement", {
+  local_mocked_bindings(git_describe = function(...) "1ebd188", .package = "crimebayes")
+  as_planned <- california
+  as_planned$later_runs <- list()
+  as_planned$comparisons <- california$comparisons[california$comparisons$planned, ]
+  # the later run is better than all others, or worse
+  for (more in c(3, -3)) {
+    out <- evaluated_plan(better = list(r06_shuffled_positions = more))
+    record <- compare_plan(california, out)
+    before <- compare_plan(as_planned, out)
+    expect_identical(record$comparisons[1:3, ], before$comparisons)
+    expect_false(record$statement_shown)
+    expect_equal(record$comparisons$shown, c(FALSE, FALSE, FALSE, TRUE, TRUE))
+  }
 })
 
 test_that("the statement is shown if one deciding comparison is shown to be better, not worse", {
   local_mocked_bindings(git_describe = function(...) "1ebd188", .package = "crimebayes")
   verdict <- function(...) {
     record <- compare_plan(california, evaluated_plan(...))
-    c(record$statement_shown, record$comparisons$shown)
+    c(record$statement_shown, record$comparisons$shown[record$comparisons$planned])
   }
   expect_equal(verdict(better = list(r03_gaussian_process = 1)), c(TRUE, FALSE, TRUE, TRUE))
   # both are shown to be worse than the model without a location; that the process is better than the splines
@@ -458,21 +519,26 @@ test_that("as soon as one corrected run needs folds, all corrected runs do", {
   local_mocked_bindings(git_describe = function(...) "1ebd188", .package = "crimebayes")
   many <- list(high_k = 119, needs_kfold = TRUE)
   folds <- list(r03_gaussian_process = scores_of(california, 2), r02_splines = scores_of(california, 1),
-                r01_no_location = scores_of(california))
-  out <- evaluated_plan(r03_gaussian_process = many, folds = folds[1:2])
-  # two of the three comparisons would be possible
+                r06_shuffled_positions = scores_of(california), r01_no_location = scores_of(california))
+  out <- evaluated_plan(r03_gaussian_process = many, folds = folds[1:3])
+  # some of the comparisons would be possible
   expect_error(compare_plan(california, out), paste0("refits in r03_gaussian_process: .*missing for ",
                                                      "r01_no_location. Run: .*--out ", out, " --kfold"))
   expect_false(file.exists(file.path(out, "comparison.json")))
   record <- compare_plan(california, evaluated_plan(r03_gaussian_process = many, folds = folds))
-  expect_equal(record$comparisons$scores, rep("kfold", 3))
-  expect_equal(record$comparisons$difference, c(30, 60, 30))
+  expect_equal(record$comparisons$scores, rep("kfold", 5))
+  expect_equal(record$comparisons$difference, c(30, 60, 30, 60, 0))
   # one corrected run with folds is enough, even if none needs them: a plan has one kind of score
   out <- evaluated_plan(folds = folds[2])
   expect_error(compare_plan(california, out), paste0(
-    "fold scores in r02_splines: .*missing for r01_no_location, r03_gaussian_process. Run: .*--out ", out,
-    " --kfold"))
-  expect_equal(compare_plan(california, evaluated_plan(folds = folds))$comparisons$scores, rep("kfold", 3))
+    "fold scores in r02_splines: .*missing for r01_no_location, r03_gaussian_process, ",
+    "r06_shuffled_positions. Run: .*--out ", out, " --kfold"))
+  expect_equal(compare_plan(california, evaluated_plan(folds = folds))$comparisons$scores, rep("kfold", 5))
+  # a run that was added later is no exception, whether it lacks the folds or asks for them
+  expect_error(compare_plan(california, evaluated_plan(folds = folds[-3])),
+               "missing for r06_shuffled_positions")
+  expect_error(compare_plan(california, evaluated_plan(r06_shuffled_positions = many)),
+               "refits in r06_shuffled_positions: .*missing for r01_no_location, r02_splines")
   # the report's runs trigger nothing
   expect_no_error(compare_plan(california, evaluated_plan(r05_report_gaussian_process = many)))
 })
@@ -487,4 +553,8 @@ test_that("a plan is compared only if all of its runs are there and fitted as pl
   out <- evaluated_plan()
   write_settings(read_settings("model"), open_run(file.path(out, "r04_report_splines"))$paths$model)
   expect_error(compare_plan(california, out), "r04_report_splines .* fitted with other settings")
+  # also the run that was added later
+  out <- evaluated_plan()
+  unlink(file.path(out, "r06_shuffled_positions"), recursive = TRUE)
+  expect_error(compare_plan(california, out), "not fitted and evaluated in .*: r06_shuffled_positions. Run: ")
 })

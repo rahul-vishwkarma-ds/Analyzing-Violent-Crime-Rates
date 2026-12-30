@@ -15,6 +15,7 @@ california_with <- function(...) {
 no_location <- california_with()
 splines <- california_with(location = "splines")
 process <- california_with(location = "gaussian_process")
+shuffled <- california_with(location = "gaussian_process", coordinates = "shuffled")
 # together with the two above, it has every term that a prior of the settings can belong to
 hierarchical_zero_one <- spec_with(response = "zero_one_inflated_beta", precision = "by_predictors",
                                    state_effects = TRUE)
@@ -121,6 +122,49 @@ test_that("the corrected process works on kilometres east and north, not on scal
   expect_null(data$dmax_1)   # brms divides by the largest distance if it scales
   expect_match(paste(deparse(process$formula$formula), collapse = " "), "gp(east, north, scale = FALSE)",
                fixed = TRUE)
+})
+
+test_that("shuffled positions are the corrected ones in other rows, and nothing else moves", {
+  axes <- c("east", "north")
+  others <- setdiff(names(process$data), axes)
+  expect_identical(names(shuffled$data), names(process$data))
+  expect_identical(shuffled$data[others], process$data[others])
+  position <- function(spec) paste(spec$data$east, spec$data$north)
+  from <- match(position(shuffled), position(process))
+  expect_identical(sort(from), 1:278)   # each pair is there once, so east and north stay together
+  # A random order may leave some in place: here 2 of the 278 communities. The first rows would notice an R
+  # that draws another order.
+  expect_equal(sum(from == 1:278), 2)
+  expect_equal(from[1:4], c(49, 153, 74, 228))
+  expect_equal(shuffled[c("formula", "family", "priors")], process[c("formula", "family", "priors")])
+  # Stan gets them in this order, and all else as before
+  data <- stan_data(shuffled)
+  expect_equal(data$Xgp_1, unname(as.matrix(process$data[from, axes])), tolerance = 1e-12)
+  others <- grep("^Xgp", names(data), invert = TRUE)   # brms gives the positions twice
+  expect_equal(data[others], stan_data(process)[others])
+})
+
+test_that("the shuffled order is always the same and leaves the random numbers of the caller alone", {
+  again <- function() california_with(location = "gaussian_process", coordinates = "shuffled")$data
+  for (kind in c("Mersenne-Twister", "L'Ecuyer-CMRG")) {
+    withr::with_seed(7, .rng_kind = kind, {
+      state <- get(".Random.seed", globalenv())
+      expect_identical(again(), shuffled$data, info = kind)
+      expect_identical(get(".Random.seed", globalenv()), state, info = kind)
+    })
+  }
+})
+
+test_that("a fit with shuffled positions is not taken for one with the positions in place", {
+  fit_of <- function(spec) list(data = spec$data[setdiff(names(spec$data), c("community", "state"))])
+  expect_no_error(check_same_data(fit_of(shuffled), shuffled))
+  expect_error(check_same_data(fit_of(shuffled), process), "other data")
+  expect_error(check_same_data(fit_of(process), shuffled), "other data")
+})
+
+test_that("for the US data, which have no positions, shuffled is the same as original", {
+  expect_identical(spec_with(coordinates = "shuffled")$data, spec_with(coordinates = "original")$data)
+  expect_error(spec_with(coordinates = "shuffled", location = "gaussian_process"), "location.*california")
 })
 
 test_that("the corrected splines have a direction each, with one column less than knots", {

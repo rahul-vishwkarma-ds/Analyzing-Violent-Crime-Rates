@@ -49,7 +49,7 @@ SETTINGS_RULES <- list(
   data = list(clamp_epsilon = a_share, correlation_cutoff = a_share, california_code = a_count,
               origin_longitude = a_number, origin_latitude = a_number),
   model = list(data = one_of("us", "california"), predictors = one_of("five", "ten", "filtered"),
-               coordinates = one_of("corrected", "original"),
+               coordinates = one_of("corrected", "original", "shuffled"),
                response = one_of("beta", "zero_one_inflated_beta"),
                precision = one_of("constant", "by_predictors"), state_effects = a_flag,
                location = one_of("none", "splines", "gaussian_process"), spline_knots = a_count,

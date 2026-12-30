@@ -11,6 +11,16 @@
 # The report's spline model also passed a list of `knots` to brms. Its names match no variable, so mgcv
 # ignored it and placed its 10 default knots. It is left out here; `spline_knots: 10` gives the same splines.
 
+# For `coordinates: shuffled`. Not the seed of the sampler: another one there must not move the communities.
+SHUFFLE_SEED <- 42
+
+# The rows from which `n` communities get their shuffled positions: always the same order, whatever random
+# numbers the caller uses. It is not forced to move everyone: of the 278 of California, 2 stay where they are.
+shuffled_rows <- function(n) {
+  withr::with_seed(SHUFFLE_SEED, sample.int(n), .rng_kind = "Mersenne-Twister",
+                   .rng_sample_kind = "Rejection")
+}
+
 # The two columns with the position of a community, in the order of the terms, or none
 location_axes <- function(settings) {
   if (settings$location == "none") return(character())
@@ -19,7 +29,7 @@ location_axes <- function(settings) {
   }
   # the report's order, latitude first, decides the order of the columns in the Stan data
   switch(settings$coordinates,
-         corrected = c("east", "north"),
+         corrected = , shuffled = c("east", "north"),
          original = c("latitude_original_scaled", "longitude_original_scaled"))
 }
 
@@ -82,6 +92,9 @@ model_spec <- function(settings) {
   rate <- switch(settings$response,
                  beta = clamp_rate(table$rate, read_settings("data")$clamp_epsilon),
                  zero_one_inflated_beta = table$rate)
+  axes <- location_axes(settings)
+  # a community gets both axes of another one; its rate and predictors stay
+  if (settings$coordinates == "shuffled") table[axes] <- table[shuffled_rows(nrow(table)), axes]
   priors <- lapply(prior_places(settings), function(place) {
     do.call(brms::set_prior, c(settings[[place$setting]], place$address))
   })
@@ -90,7 +103,7 @@ model_spec <- function(settings) {
                  family = brms::brmsfamily(settings$response),
                  priors = do.call(c, priors),
                  data = data.frame(table[c("community", "state")], published_rate = table$rate, rate = rate,
-                                   table[c(predictors, location_axes(settings))])),
+                                   table[c(predictors, axes)])),
             class = "crime_model")
 }
 

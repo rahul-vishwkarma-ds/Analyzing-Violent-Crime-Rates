@@ -60,14 +60,15 @@ percent <- function(x) paste(100 * x, "%")
 figure_interval <- function() read_settings("evaluation")$interval
 interval_name <- function() paste(percent(figure_interval()), "interval")
 
-#' The planned comparisons, `comparisons` of comparison.json: the difference of the scores with its interval,
-#' those that decide on the statement above the others.
+#' The `comparisons` of comparison.json: the difference of the scores with its interval, those that decide on
+#' the statement above the others, and those that were added later below all planned ones.
 plot_differences <- function(comparisons) {
   pair <- sprintf("%s \u2212 %s (%s %%)", run_name(comparisons$better), run_name(comparisons$than),
                   100 * comparisons$interval)
-  groups <- c("decides on the statement", "other questions")
+  groups <- c("decides on the statement", "other questions", "added later")
+  group <- ifelse(!comparisons$planned, 3, ifelse(comparisons$decides, 1, 2))
   data <- data.frame(comparisons, pair = factor(pair, levels = rev(pair)),
-                     group = factor(groups[2 - comparisons$decides], levels = groups),
+                     group = factor(groups[group], levels = groups),
                      result = comparison_result(comparisons))
   blue <- RUN_COLOURS[[1]]
   ggplot2::ggplot(data, ggplot2::aes(.data$difference, .data$pair)) +
@@ -284,7 +285,8 @@ california_outline <- function(area) {
 #' The effect of the location on the logit of the mean, for every community of California at its position:
 #' above for the whole state, below for the surroundings of Los Angeles, where the points of the first map
 #' hide each other. One column for each of the runs `...`, which have a location and which describe_run() has
-#' seen. The positions are the corrected ones, also for the report's runs, which had six of them wrong.
+#' seen. The positions are the corrected ones, also for the report's runs, which had six of them wrong, and
+#' for shuffled positions, where the effect belongs to the position that the model was given instead.
 plot_california <- function(...) {
   runs <- list(...)
   table <- load_data("california")

@@ -1,4 +1,5 @@
-# Fits and evaluates every run of a plan (experiments/<plan>/hypothesis.yaml), the corrected and the report's.
+# Fits and evaluates every run of a plan (experiments/<plan>/hypothesis.yaml): the corrected ones, the
+# report's, and those added after the planned comparisons, which are treated like the corrected ones.
 # Finished steps are skipped, so a stopped plan continues where it was; runs made with other settings than the
 # plan has stop it. Run from the project root:
 #
@@ -42,7 +43,7 @@ kfold_commands <- function(plan, labels, out_dir, cores) {
   report <- intersect(labels, names(plan$report_runs))
   if (length(report) > 0) {
     stop(report, " is a run of the report's settings, which get no folds; the corrected runs are: ",
-         paste(names(plan$runs), collapse = ", "))
+         paste(names(corrected_runs(plan)), collapse = ", "))
   }
   steps <- lapply(labels, function(label) {
     run <- check_run(plan, label, out_dir)
@@ -66,9 +67,9 @@ compare <- function(plan, out_dir) {
   results <- comparison_result(record$comparisons)
   for (i in seq_len(nrow(record$comparisons))) {
     row <- record$comparisons[i, ]
-    cat(sprintf("%s - %s: %.1f (SE %.1f), %s %% interval %.1f to %.1f, factor %.3f, %s\n",
-                row$better, row$than, row$difference, row$se, format(100 * row$interval), row$low, row$high,
-                row$factor, results[i]))
+    cat(sprintf("%s - %s%s: %.1f (SE %.1f), %s %% interval %.1f to %.1f, factor %.3f, %s\n",
+                row$better, row$than, if (row$planned) "" else " (added later)", row$difference, row$se,
+                format(100 * row$interval), row$low, row$high, row$factor, results[i]))
   }
   cat("Statement ", if (!record$statement_shown) "not ", "shown: ", record$statement, "\n", sep = "")
 }
@@ -85,7 +86,7 @@ main <- function(args) {
     return(compare(plan, out_dir))
   }
   cores <- if (is.null(given$cores)) 4 else given$cores
-  labels <- names(if (given$kfold) plan$runs else c(plan$runs, plan$report_runs))
+  labels <- names(if (given$kfold) corrected_runs(plan) else all_runs(plan))
   if (!is.null(given$only)) {
     find_run(plan, given$only)   # stops if there is no such run
     labels <- given$only

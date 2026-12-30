@@ -31,7 +31,7 @@ test_that("--dry-run lists the fit and the evaluation of every unfinished run, n
   out <- withr::local_tempdir()
   recorded_run(us, "r01_pooled", out, scores = scores_of(us))
   recorded_run(us, "r02_pooled_ten", out)
-  others <- setdiff(names(c(us$runs, us$report_runs)), c("r01_pooled", "r02_pooled_ten"))
+  others <- setdiff(names(all_runs(us)), c("r01_pooled", "r02_pooled_ten"))
   evaluation <- function(label) paste0("scripts/evaluate.R ", out, "/", label, " --cores 8")
   both <- function(label) {
     fit <- paste("scripts/fit.R --name", label, "--plan experiments/01_us_models --out", out)
@@ -68,18 +68,27 @@ test_that("results made with other settings than the plan has stop the script", 
   expect_error(run_hypothesis(c(us$folder, "--out", out, "--dry-run")), "prior_b is normal\\(0, 1\\)")
 })
 
+test_that("a run that was added later is fitted and evaluated like the others, after them", {
+  out <- withr::local_tempdir()
+  steps <- c(paste("scripts/fit.R --name r06_shuffled_positions --plan experiments/02_california_location",
+                   "--out", out),
+             paste0("scripts/evaluate.R ", out, "/r06_shuffled_positions --cores 4"))
+  expect_equal(tail(listed(california$folder, "--out", out), 2), steps)
+  expect_equal(listed(california$folder, "--out", out, "--only", "r06_shuffled_positions"), steps)
+})
+
 test_that("--kfold lists the corrected runs without fold scores", {
   out <- withr::local_tempdir()
-  for (label in names(california$runs)) recorded_run(california, label, out)
+  for (label in names(corrected_runs(california))) recorded_run(california, label, out)
   recorded_run(california, "r02_splines", out, folds = scores_of(california))
   command <- function(label) paste0("scripts/evaluate.R ", out, "/", label, " --cores 4 --kfold")
   expect_equal(listed(california$folder, "--out", out, "--kfold"),
-               command(c("r01_no_location", "r03_gaussian_process")))
+               command(c("r01_no_location", "r03_gaussian_process", "r06_shuffled_positions")))
   expect_equal(listed(california$folder, "--out", out, "--kfold", "--only", "r03_gaussian_process"),
                command("r03_gaussian_process"))
   # the report's runs get no folds, and folds need a fit
   expect_error(run_hypothesis(c(california$folder, "--out", out, "--kfold", "--only", "r04_report_splines")),
-               "r04_report_splines.*report.*r01_no_location, r02_splines, r03_gaussian_process")
+               "r04_report_splines.*report.*r01_no_location, r02_splines, r03_gaussian_process, r06_shuffled")
   expect_error(run_hypothesis(c(us$folder, "--out", out, "--kfold")), "r01_pooled is not fitted")
 })
 
@@ -103,7 +112,7 @@ test_that("every step is printed before it runs, and a failing one stops the scr
 
 test_that("--compare writes the record and the figure, and prints what decides", {
   out <- withr::local_tempdir()
-  for (label in names(c(california$runs, california$report_runs))) {
+  for (label in names(all_runs(california))) {
     recorded_run(california, label, out, scores = scores_of(california, better = label == "r02_splines"))
   }
   printed <- capture.output(run_hypothesis(c(california$folder, "--out", out, "--compare")))
@@ -112,6 +121,9 @@ test_that("--compare writes the record and the figure, and prints what decides",
   expect_equal(result("r02_splines - r01_no_location"), "shown better")
   expect_equal(result("r03_gaussian_process - r02_splines"), "shown worse")
   expect_equal(result("r03_gaussian_process - r01_no_location"), "not shown")
+  # the later ones say that they are
+  expect_equal(result("r03_gaussian_process - r06_shuffled_positions .added later."), "not shown")
+  expect_length(grep("added later", printed), 2)
   expect_match(printed, "Statement shown", all = FALSE)
   expect_gt(file.size(file.path(out, "differences.png")), 5000)
   # it is about the whole plan
@@ -120,7 +132,7 @@ test_that("--compare writes the record and the figure, and prints what decides",
 
 test_that("--compare stops without fold scores and prints the command for them", {
   out <- withr::local_tempdir()
-  for (label in names(c(california$runs, california$report_runs))) {
+  for (label in names(all_runs(california))) {
     many <- if (label == "r03_gaussian_process") list(high_k = 21, needs_kfold = TRUE) else list()
     recorded_run(california, label, out, scores = scores_of(california), metrics = many)
   }
@@ -129,7 +141,7 @@ test_that("--compare stops without fold scores and prints the command for them",
   expect_equal(command, paste("scripts/run_hypothesis.R experiments/02_california_location --out", out,
                               "--kfold"))
   # the command does what is needed
-  expect_length(do.call(listed, as.list(strsplit(command, " ")[[1]][-1])), 3)
+  expect_length(do.call(listed, as.list(strsplit(command, " ")[[1]][-1])), 4)
   expect_false(file.exists(file.path(out, "comparison.json")))
 })
 

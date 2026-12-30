@@ -16,7 +16,8 @@ some_draws <- function(values) {
 made_up_comparisons <- data.frame(
   better = c("r06_hierarchical", "r02_pooled_ten", "r05_zero_one_inflated"),
   than = c("r01_pooled", "r01_pooled", "r04_varying_precision"), interval = c(0.95, 0.95, 0.975),
-  decides = c(TRUE, FALSE, FALSE), difference = c(10, -5, 3), se = 2, low = c(6, -9, -2), high = c(14, -1, 8),
+  decides = c(TRUE, FALSE, FALSE), planned = TRUE, difference = c(10, -5, 3), se = 2, low = c(6, -9, -2),
+  high = c(14, -1, 8),
   factor = 1, shown = c(TRUE, TRUE, FALSE), marked = c(FALSE, FALSE, TRUE))
 
 test_that("the figure of the differences has every comparison with its interval", {
@@ -34,6 +35,19 @@ test_that("the figure of the differences has every comparison with its interval"
   # the first of the plan is on top
   below <- points[points$PANEL == 2, ]
   expect_gt(below$y[below$x == -5], below$y[below$x == 3])
+})
+
+test_that("comparisons that were added later stand apart, below the planned ones", {
+  later <- transform(made_up_comparisons[1, ], than = "r08_report_pooled", decides = FALSE, planned = FALSE,
+                     difference = 7)
+  plot <- plot_differences(rbind(later, made_up_comparisons))
+  layout <- ggplot2::ggplot_build(plot)$layout$layout
+  expect_equal(as.character(layout$group[order(layout$ROW)]),
+               c("decides on the statement", "other questions", "added later"))
+  points <- layers(plot)[[3]]
+  expect_equal(points$x[points$PANEL == 3], 7)
+  # a plan without later comparisons has no such part
+  expect_equal(nrow(ggplot2::ggplot_build(plot_differences(made_up_comparisons))$layout$layout), 2)
 })
 
 test_that("a comparison is shown better, shown worse, not shown or marked, and each looks different", {

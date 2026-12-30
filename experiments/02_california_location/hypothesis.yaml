@@ -1,5 +1,7 @@
 # Models of the 278 Californian communities. What decides is the leave-one-out score, as in 01_us_models.
-# Runs, priors and comparisons were fixed on 2026-12-30, before the first fit.
+# Runs, priors and planned comparisons were fixed on 2026-12-30, before the first fit. The later run and the
+# later comparisons at the end were added on the same day, after the planned comparisons had been made. They
+# are exploratory and decide nothing.
 #
 # Read by read_plan("experiments/02_california_location"). `model` and `sampling` of a run are changes to
 # configs/model.yaml and configs/sampling.yaml.
@@ -61,4 +63,23 @@ comparisons:
   - better: r03_gaussian_process
     than: r02_splines
     question: "Does the Gaussian process predict better than the splines?"
+    interval: 0.95
+
+# Added after the planned comparisons had been made. The comparison of the Gaussian process with the model
+# without a location mixes two things: the process knows where a community lies, and it gives every community
+# a free variation of its own, which changes the shape of the prediction also where no neighbour is near. With
+# exchanged positions it has only the second. `common` holds for a later run, too.
+later_runs:
+  r06_shuffled_positions:
+    what: >-
+      a check added after the comparisons: r03 with the positions exchanged at random between the communities
+    model: {location: gaussian_process, coordinates: shuffled}
+later_comparisons:
+  - better: r03_gaussian_process
+    than: r06_shuffled_positions
+    question: "Do the real positions predict better than exchanged ones?"
+    interval: 0.95
+  - better: r06_shuffled_positions
+    than: r01_no_location
+    question: "Does the extra variation per community alone improve the prediction?"
     interval: 0.95

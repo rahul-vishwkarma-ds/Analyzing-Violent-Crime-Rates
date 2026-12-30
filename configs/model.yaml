@@ -4,7 +4,9 @@
 
 data: us                      # us, california
 predictors: five              # five, ten, filtered (the five that pass the correlation filter)
-coordinates: corrected        # corrected (kilometres), original (as in the report: two scaled axes)
+# corrected (kilometres), original (as in the report: two scaled axes), shuffled (the corrected positions,
+# exchanged at random between the communities: a check of what the real ones add)
+coordinates: corrected
 response: beta                # beta, zero_one_inflated_beta
 precision: constant           # constant, by_predictors
 state_effects: false          # true: intercept and slopes vary by state
