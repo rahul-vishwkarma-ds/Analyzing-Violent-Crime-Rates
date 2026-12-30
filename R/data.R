@@ -135,7 +135,7 @@ write_table <- function(table, path) {
   real <- vapply(table, is.double, logical(1))
   table[real] <- lapply(table[real], function(x) {
     text <- sprintf("%.15g", x)
-    changed <- as.numeric(text) != x
+    changed <- which(as.numeric(text) != x)
     text[changed] <- sprintf("%.17g", x[changed])
     text
   })
@@ -146,6 +146,7 @@ write_table <- function(table, path) {
 
 # A list as a JSON file with 15 digits; a missing number becomes null
 write_record <- function(record, path) {
+  force(record)   # if it cannot be made, there must be no empty file either
   with_file(path, function(file) {
     jsonlite::write_json(record, file, auto_unbox = TRUE, pretty = TRUE, digits = NA, na = "null")
   })

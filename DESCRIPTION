@@ -14,12 +14,13 @@ Imports:
     loo,
     maps,
     mgcv,
+    parallel,
     posterior,
     rstan,
+    withr,
     yaml
 Suggests:
     knitr,
     pkgload,
-    testthat,
-    withr
+    testthat
 Encoding: UTF-8

@@ -9,15 +9,20 @@
 #   if (is_fitted(run)) run$diagnostics$passed               # also run$model, run$sampling, run$info
 #   readRDS(run$paths$draws)
 #   check_run(plan, "r02_pooled_ten")                        # stops if it was fitted with other settings
+#
+#   run <- evaluate_run(run, cores = 4)                      # leave-one-out scores; needs fit.rds
+#   run$metrics$score                                        # also read.csv(run$paths$pointwise)
+#   if (run$metrics$needs_kfold) evaluate_kfold(run, cores = 16)
 
 PLAN_KEYS <- c("statement", "common", "runs", "report_runs", "comparisons")
 COMPARISON_KEYS <- c("better", "than", "question", "interval")
 
 # What a run folder holds. run_info.json is written last and marks the fit as finished, metrics.json does the
-# same for the evaluation. Git ignores fit.rds.
+# same for the evaluation, metrics_kfold.json for the cross-validation. Git ignores fit.rds.
 RUN_FILES <- c(model = "model.yaml", sampling = "sampling.yaml", fit = "fit.rds", draws = "draws.rds",
                diagnostics = "diagnostics.json", info = "run_info.json", pointwise = "pointwise.csv",
-               metrics = "evaluation/metrics.json")
+               metrics = "evaluation/metrics.json", pointwise_kfold = "pointwise_kfold.csv",
+               metrics_kfold = "evaluation/metrics_kfold.json")
 
 # The packages whose versions are recorded
 RECORDED_PACKAGES <- c("brms", "rstan", "StanHeaders", "loo", "posterior", "mgcv")
@@ -92,7 +97,8 @@ find_run <- function(plan, label) {
 
 #' A run folder as a list of class crime_run: `label`, `folder` and `paths` (of all files a run folder can
 #' hold, by the names of RUN_FILES), and what the small records hold: `model`, `sampling`, `diagnostics` and
-#' `info` if the run is fitted, `metrics` if it is evaluated, NULL otherwise. The folder need not exist.
+#' `info` if the run is fitted, `metrics` if it is evaluated, `metrics_kfold` if it has fold scores, NULL
+#' otherwise. The folder need not exist.
 open_run <- function(folder) {
   folder <- normalizePath(folder, mustWork = FALSE)
   paths <- as.list(setNames(file.path(folder, RUN_FILES), names(RUN_FILES)))
@@ -104,6 +110,7 @@ open_run <- function(folder) {
     run$info <- read_record(paths$info)
   }
   if (is_evaluated(run)) run$metrics <- read_record(paths$metrics)
+  if (file.exists(paths$metrics_kfold)) run$metrics_kfold <- read_record(paths$metrics_kfold)
   run
 }
 
@@ -169,10 +176,7 @@ fit_into <- function(folder, model, sampling, about = list()) {
   started <- Sys.time()
   # Before the sampling comes all that does not need the fit: a mistake then costs seconds and not hours, and
   # the commit is that of the code that runs, even if the code changes in the meantime
-  commit <- git_describe()
-  if (!a_text$ok(commit) || commit == "unknown") {
-    stop("no commit to record: without .git, the file COMMIT in the project folder must hold its hash")
-  }
+  commit <- commit_to_record()
   evaluation <- read_settings("evaluation")
   versions <- vapply(RECORDED_PACKAGES, function(name) as.character(utils::packageVersion(name)), "")
   machine <- machine_info()
@@ -188,7 +192,7 @@ fit_into <- function(folder, model, sampling, about = list()) {
   saveRDS(fit, run$paths$fit)
   saveRDS(compact_draws(fit), run$paths$draws, compress = "xz")
   write_record(diagnose(fit, evaluation), run$paths$diagnostics)
-  info <- list(date = format(Sys.time(), "%Y-%m-%dT%H:%M:%SZ", tz = "UTC"),
+  info <- list(date = date_to_record(),
                seconds_sampling = round(sampling_seconds(fit), 1),
                seconds_total = round(as.numeric(Sys.time() - started, units = "secs"), 1),
                cores_used = sampling$chains,   # one per chain
@@ -198,6 +202,72 @@ fit_into <- function(folder, model, sampling, about = list()) {
   write_record(c(about, info), run$paths$info)
   open_run(run$folder)
 }
+
+#' Score a fitted run and write pointwise.csv, the data frame of score_run(), and evaluation/metrics.json.
+#' Needs fit.rds. The report's runs get no refits. With enough `cores` several refits run at the same time.
+#' They are sampled with configs/sampling.yaml, also if the run has more iterations. An evaluation that is
+#' there already is replaced. Returns the crime_run.
+evaluate_run <- function(run, cores = 1) {
+  evaluate_into(run, cores, c("pointwise", "metrics"), function(fit, spec, evaluation, sampling) {
+    refit <- !isTRUE(run$info$report)
+    scores <- score_run(fit, spec, evaluation, refit = refit, sampling = sampling, cores = cores)
+    high <- length(high_k(scores, evaluation$pareto_k_max))
+    refitted <- any(scores$refitted)
+    list(scores = scores, about = list(
+      in_sample_log_lik = attr(scores, "in_sample_log_lik"),
+      high_k = high, refits = sum(scores$refitted),
+      refits_not_converged = attr(scores, "refits_not_converged"),
+      refits_iter = if (refitted) sampling$iter else NA,
+      refits_adapt_delta = if (refitted) sampling$adapt_delta else NA,
+      needs_kfold = refit && high > evaluation$max_refits,
+      pareto_k_max = evaluation$pareto_k_max, max_refits = evaluation$max_refits))
+  })
+}
+
+#' Score a fitted run by cross-validation, with the number of folds of section evaluation and the seed of the
+#' run, and write pointwise_kfold.csv and evaluation/metrics_kfold.json next to the files of evaluate_run().
+evaluate_kfold <- function(run, cores = 1) {
+  evaluate_into(run, cores, c("pointwise_kfold", "metrics_kfold"), function(fit, spec, evaluation, sampling) {
+    folds <- evaluation$folds
+    seed <- run$sampling$seed
+    scores <- kfold_run(fit, spec, folds, seed, evaluation, sampling, cores = cores)
+    list(scores = scores, about = list(
+      folds = folds, seed = seed, refits_not_converged = attr(scores, "refits_not_converged"),
+      refits_iter = sampling$iter, refits_adapt_delta = sampling$adapt_delta))
+  })
+}
+
+# Write the scores that `score` returns, and what it says `about` them, to the two `files` of the run
+evaluate_into <- function(run, cores, files, score) {
+  if (!is_fitted(run)) stop(run$label, " is not fitted in ", run$folder)
+  started <- Sys.time()
+  commit <- commit_to_record()
+  evaluation <- read_settings("evaluation")
+  result <- score(load_fit(run), model_spec(run$model), evaluation, read_settings("sampling"))
+  record <- c(summarise_scores(result$scores), result$about,
+              list(interval = evaluation$interval, passed = run$diagnostics$passed,
+                   date = date_to_record(), cores_used = cores,
+                   seconds_total = round(as.numeric(Sys.time() - started, units = "secs"), 1),
+                   commit = commit))
+  # the metrics mark the evaluation as finished: the old ones go first, the new ones come last
+  paths <- run$paths[files]
+  unlink(paths[[2]])
+  write_table(result$scores, paths[[1]])
+  dir.create(dirname(paths[[2]]), showWarnings = FALSE)
+  write_record(record, paths[[2]])
+  open_run(run$folder)
+}
+
+# The commit for a record; a record without it would be of no use
+commit_to_record <- function() {
+  commit <- git_describe()
+  if (!a_text$ok(commit) || commit == "unknown") {
+    stop("no commit to record: without .git, the file COMMIT in the project folder must hold its hash")
+  }
+  commit
+}
+
+date_to_record <- function() format(Sys.time(), "%Y-%m-%dT%H:%M:%SZ", tz = "UTC")
 
 # Kind of computer: operating system and processor. Never its name, its user or a folder.
 machine_info <- function() {

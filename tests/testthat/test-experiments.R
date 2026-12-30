@@ -217,7 +217,7 @@ test_that("fitting again replaces the files of an unfinished run and stops at a 
   # an evaluation of an earlier fit must not stay next to a new one
   dir.create(file.path(run$folder, "evaluation"))
   for (file in c("metrics.json", "residuals.png")) writeLines("{}", file.path(run$folder, "evaluation", file))
-  writeLines("rate", run$paths$pointwise)
+  for (file in run$paths[c("pointwise", "pointwise_kfold")]) writeLines("rate", file)
   expect_true(is_evaluated(open_run(run$folder)))
   writeLines("wrong", run$paths$diagnostics)
   file.remove(run$paths$info)

@@ -16,6 +16,10 @@ renv/staging/
 *.Rcheck/
 *.tar.gz
 
+# What testthat leaves behind after a failed test
+_problems/
+testthat-problems.rds
+
 # Logs, working notes, system files
 *.log
 .superpowers/

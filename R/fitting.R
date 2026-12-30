@@ -23,10 +23,14 @@ fit_model <- function(spec, sampling, prior_only = FALSE) {
     backend = "rstan", chains = sampling$chains, cores = sampling$chains,
     iter = sampling$iter, warmup = sampling$warmup, seed = sampling$seed,
     control = list(adapt_delta = sampling$adapt_delta, max_treedepth = sampling$max_treedepth))
-  # rstan only warns if a chain breaks off, and returns the others
-  finished <- posterior::nchains(posterior::as_draws_array(fit))
-  if (finished < sampling$chains) stop("only ", finished, " of ", sampling$chains, " chains finished")
+  stop_if_chains_missing(fit, sampling$chains)
   fit
+}
+
+# rstan only warns if a chain breaks off, and returns the others
+stop_if_chains_missing <- function(fit, chains) {
+  finished <- posterior::nchains(posterior::as_draws_array(fit))
+  if (finished < chains) stop("only ", finished, " of ", chains, " chains finished")
 }
 
 # Seconds that the slowest chain sampled, warm-up included: the chains run at the same time
