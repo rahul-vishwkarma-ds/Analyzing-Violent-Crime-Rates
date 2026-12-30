@@ -55,31 +55,38 @@ SETTINGS_RULES <- list(
 )
 
 #' Read one section of settings. `changes` (a named list) replaces values of the file; `path` reads another
-#' file than configs/<section>.yaml. Unknown keys, missing keys and wrong values are errors.
+#' file than configs/<section>.yaml. Unknown keys, missing keys and wrong values are errors, and so is a
+#' change without a name.
 read_settings <- function(section, changes = list(), path = NULL) {
   rules <- SETTINGS_RULES[[section]]
   if (is.null(rules)) {
     stop("no settings '", section, "'; there are: ", paste(names(SETTINGS_RULES), collapse = ", "))
   }
+  # values[names(changes)] <- changes would drop a change without a name and say nothing
+  if (length(changes) > 0 && (is.null(names(changes)) || !all(nzchar(names(changes))))) {
+    stop("changes must be a named list: every entry needs a name")
+  }
   if (is.null(path)) path <- file.path(project_root(), "configs", paste0(section, ".yaml"))
   values <- yaml::read_yaml(path)
   values[names(changes)] <- changes
+  # for the messages: a wrong value may come from the changes and not from the file
+  source <- if (length(changes) > 0) paste0(path, ", with changes") else path
 
   unknown <- setdiff(names(values), names(rules))
   missing <- setdiff(names(rules), names(values))
   if (length(unknown) > 0 || length(missing) > 0) {
-    stop(path, ": ", paste(c(if (length(unknown)) paste("unknown keys:", paste(unknown, collapse = ", ")),
+    stop(source, ": ", paste(c(if (length(unknown)) paste("unknown keys:", paste(unknown, collapse = ", ")),
                              if (length(missing)) paste("missing keys:", paste(missing, collapse = ", "))),
                            collapse = "; "))
   }
   for (key in names(rules)) {
     if (!rules[[key]]$ok(values[[key]])) {
-      stop(path, ": ", key, " must be ", rules[[key]]$expected, ", not ",
+      stop(source, ": ", key, " must be ", rules[[key]]$expected, ", not ",
            paste(deparse(values[[key]]), collapse = ""))
     }
   }
   if (section == "sampling" && values$warmup >= values$iter) {
-    stop(path, ": warmup (", values$warmup, ") must be smaller than iter (", values$iter, ")")
+    stop(source, ": warmup (", values$warmup, ") must be smaller than iter (", values$iter, ")")
   }
   if (section == "paths") {
     # relative paths are relative to the project root
@@ -89,9 +96,13 @@ read_settings <- function(section, changes = list(), path = NULL) {
   structure(values[names(rules)], section = section, class = "crime_settings")
 }
 
-#' Write the settings actually used, changes included, as a YAML file.
+#' Write the settings actually used, changes included, as a YAML file. Not the section paths: its folders are
+#' absolute paths of this computer, which must never reach a run record.
 write_settings <- function(settings, path) {
   stopifnot(inherits(settings, "crime_settings"))
+  if (attr(settings, "section") == "paths") {
+    stop("the settings 'paths' hold folders of this computer and are not written to a file")
+  }
   yaml::write_yaml(unclass(settings), path, precision = 15,
                    handlers = list(logical = yaml::verbatim_logical))
 }

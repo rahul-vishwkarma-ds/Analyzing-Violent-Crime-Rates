@@ -20,5 +20,6 @@ Imports:
 Suggests:
     knitr,
     pkgload,
-    testthat
+    testthat,
+    withr
 Encoding: UTF-8

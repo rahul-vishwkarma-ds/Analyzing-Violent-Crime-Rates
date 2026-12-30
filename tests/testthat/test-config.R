@@ -64,7 +64,7 @@ test_that("sampling, evaluation, data and paths have the values of the design", 
 })
 
 test_that("written settings are read back unchanged", {
-  for (section in sections) {
+  for (section in setdiff(sections, "paths")) {
     settings <- read_settings(section)
     file <- withr::local_tempfile(fileext = ".yaml")
     write_settings(settings, file)
@@ -126,4 +126,25 @@ test_that("settings are read-only", {
   expect_error(model[["data"]] <- "california", "read-only")
   expect_error(model["data"] <- list("california"), "read-only")
   expect_equal(model$data, "us")
+})
+
+test_that("a change without a name stops instead of being dropped", {
+  expect_error(read_settings("sampling", changes = list(1000)), "changes.*name")
+  expect_error(read_settings("sampling", changes = list(seed = 1, 1000)), "changes.*name")
+})
+
+test_that("an error says that the values come from the file with changes", {
+  # a value, the pair warmup/iter and an unknown key can each come from the change and not from the file
+  expect_error(read_settings("sampling", changes = list(chains = 0)), "sampling.yaml, with changes: chains")
+  expect_error(read_settings("sampling", changes = list(iter = 1000)), "sampling.yaml, with changes: warmup")
+  expect_error(read_settings("sampling", changes = list(chain = 2)), "sampling.yaml, with changes: unknown")
+  wrong <- edited_config("sampling", function(lines) sub("^chains:.*", "chains: 0", lines))
+  message <- conditionMessage(expect_error(read_settings("sampling", path = wrong), "chains"))
+  expect_no_match(message, "with changes")
+})
+
+test_that("the folders of this computer are never written to a file", {
+  file <- withr::local_tempfile(fileext = ".yaml")
+  expect_error(write_settings(read_settings("paths"), file), "paths")
+  expect_false(file.exists(file))
 })
