@@ -1,6 +1,7 @@
 # Tests of R/plotting.R: what the figures show, with made-up records. How they look has to be seen by eye.
 #   Rscript -e 'pkgload::load_all(quiet = TRUE); testthat::test_file("tests/testthat/test-plotting.R")'
 
+keep_data_in_memory()
 us <- plan_of("01_us_models")
 california <- plan_of("02_california_location")
 # what the layers of a plot draw, one data frame each
@@ -26,10 +27,6 @@ test_that("the figure of the differences has every comparison with its interval"
   expect_equal(sort(points$x), c(-5, 3, 10))
   expect_equal(sort(ends$xmin), c(-9, -2, 6))
   expect_equal(sort(ends$xmax), c(-1, 8, 14))
-  # shown, shown and marked: a mark is seen in the shape
-  shapes <- points$shape[match(c(10, -5, 3), points$x)]
-  expect_equal(shapes[1], shapes[2])
-  expect_false(shapes[3] == shapes[1])
   # names in words, with the probability of the interval
   words <- levels(plot$data$pair)
   expect_match(words, "hierarchical \u2212 pooled \\(95 %\\)", all = FALSE)
@@ -39,20 +36,86 @@ test_that("the figure of the differences has every comparison with its interval"
   expect_gt(below$y[below$x == -5], below$y[below$x == 3])
 })
 
+test_that("a comparison is shown better, shown worse, not shown or marked, and each looks different", {
+  # the same numbers, once above and once below 0, and one with 0 inside
+  table <- made_up_comparisons[c(1, 1, 1, 1), ]
+  table$low <- c(6, -14, -2, 6)
+  table$high <- c(14, -6, 8, 14)
+  table$shown <- c(TRUE, TRUE, FALSE, FALSE)
+  table$marked <- c(FALSE, FALSE, FALSE, TRUE)
+  results <- c("shown better", "shown worse", "not shown", "marked, not reliable")
+  expect_equal(as.character(comparison_result(table)), results)
+  table$than <- c("r01_pooled", "r02_pooled_ten", "r03_pooled_filtered", "r04_varying_precision")
+  plot <- plot_differences(table)
+  expect_equal(as.character(plot$data$result), results)
+  built <- ggplot2::ggplot_build(plot)
+  expect_equal(nrow(unique(built$data[[3]][c("shape", "fill")])), 4)
+  # the legend has all four, also those that do not occur
+  legend <- function(plot) ggplot2::ggplot_build(plot)$plot$scales$get_scales("shape")$get_labels()
+  expect_equal(legend(plot_differences(table[1, ])), results)
+})
+
 test_that("residuals come from the scores that decide: those of the folds, if there are any", {
   out <- withr::local_tempdir()
   scores <- scores_of(california)
   folds <- transform(scores, predicted = predicted + 0.1)
   run <- recorded_run(california, "r01_no_location", out, scores = scores)
-  expect_equal(layers(plot_residuals(run))[[2]]$y, scores$rate - scores$predicted)
   with_folds <- recorded_run(california, "r02_splines", out, scores = scores, folds = folds)
-  expect_equal(layers(plot_residuals(with_folds))[[2]]$y, scores$rate - scores$predicted - 0.1)
-  # several runs stand next to each other, the report's in another colour
   report <- recorded_run(california, "r04_report_splines", out, scores = scores)
   points <- layers(plot_residuals(run, with_folds, report))[[2]]
+  residual <- scores$rate - scores$predicted
+  expect_equal(points$y, c(residual, residual - 0.1, residual))
+  # the runs stand next to each other, the report's in another colour
   colours <- tapply(points$colour, points$PANEL, unique)
   expect_equal(colours[[1]], colours[[2]])
   expect_false(colours[[3]] == colours[[1]])
+})
+
+test_that("residuals are drawn over the predicted rate, with the mean of each tenth of the communities", {
+  out <- withr::local_tempdir()
+  scores <- scores_of(us, communities = 45)
+  folds <- transform(scores, predicted = rev(predicted))
+  run <- recorded_run(us, "r01_pooled", out, scores = scores)
+  drawn <- layers(plot_residuals(run))
+  expect_equal(drawn[[1]]$yintercept, 0)
+  expect_equal(drawn[[2]]$x, scores$predicted)
+  # 45 communities: the tenths have 4 or 5 of them, those with the lowest predictions first
+  means <- drawn[[4]]
+  expect_equal(nrow(means), 10)
+  lowest <- order(scores$predicted)[1:4]
+  residual <- (scores$rate - scores$predicted)[lowest]
+  expect_equal(c(means$x[1], means$y[1]), c(mean(scores$predicted[lowest]), mean(residual)))
+  expect_equal(drawn[[3]]$ymax[1] - means$y[1], 1.959964 * sd(residual) / 2, tolerance = 1e-6)
+  expect_equal(means$y[1] - drawn[[3]]$ymin[1], 1.959964 * sd(residual) / 2, tolerance = 1e-6)
+  # two runs, the second one with folds: each panel has its own predictions and means
+  with_folds <- recorded_run(us, "r02_pooled_ten", out, scores = scores, folds = folds)
+  both <- layers(plot_residuals(run, with_folds))
+  expect_equal(both[[2]]$x, c(scores$predicted, folds$predicted))
+  expect_equal(both[[4]]$y[both[[4]]$PANEL == 1], means$y)
+  expect_equal(both[[4]]$x[both[[4]]$PANEL == 2], means$x)
+  expect_false(isTRUE(all.equal(both[[4]]$y[both[[4]]$PANEL == 2], means$y)))
+})
+
+test_that("figures name the interval of the settings, and the intervals they calculate have it", {
+  out <- withr::local_tempdir()
+  run <- recorded_run(us, "r01_pooled", out, scores = scores_of(us))
+  simulated <- withr::with_seed(1, matrix(round(runif(2000), 2), 50))
+  write_table(share_table(simulated[1, ], bin_counts(simulated), 0.95), run$paths$predictive)
+  figures <- function() {
+    prior <- plot_prior_predictive(list(r01_pooled = simulated), simulated[1, ])
+    residuals <- plot_residuals(run)
+    legend <- function(plot) plot$scales$get_scales("colour")$labels("model")
+    list(text = c(legend(plot_predictive(run)), legend(prior), residuals$labels$caption),
+         prior = with(prior$data, sum(upper - lower)),
+         residuals = with(residuals$layers[[3]]$data, sum(high - low)))
+  }
+  usual <- figures()
+  expect_match(usual$text, "95 % interval", fixed = TRUE)
+  with_interval(0.5)
+  changed <- figures()
+  expect_match(changed$text, "50 % interval", fixed = TRUE)
+  expect_lt(changed$prior, 0.6 * usual$prior)
+  expect_equal(changed$residuals / usual$residuals, qnorm(0.75) / qnorm(0.975))
 })
 
 test_that("the predictive figure has the observed and the predicted shares of the record", {
@@ -140,6 +203,30 @@ test_that("the trace shows the coefficients, the spreads and the parameters with
   expect_equal(sort(unique(lines$x)), 1:10)
 })
 
+test_that("parameters have plain names", {
+  named <- c("Intercept" = "Intercept, predictors centred", "b_Intercept" = "Intercept",
+             "b_PctIlleg" = "PctIlleg", "phi" = "precision", "b_coi_PctIlleg" = "PctIlleg (coi)",
+             "Intercept_phi" = "Intercept, predictors centred (phi)",
+             "Intercept_zoi" = "Intercept, predictors centred (zoi)",
+             "Intercept_coi" = "Intercept, predictors centred (coi)",
+             "r_state[6,PctKids2Par]" = "state 6: PctKids2Par",
+             "r_state[36,Intercept]" = "state 36: Intercept",
+             "sd_state__PctIlleg" = "SD of states: PctIlleg",
+             "cor_state__PctKids2Par__PctIlleg" = "correlation: PctKids2Par, PctIlleg")
+  expect_equal(parameter_name(names(named)), unname(named))
+})
+
+test_that("the file of a trace is small", {
+  run <- recorded_run(us, "r02_pooled_ten", withr::local_tempdir())
+  # the draws that a run keeps, as noise, which needs the most space
+  names <- c("b_Intercept", paste0("b_", LETTERS[1:7]), "phi")
+  draws <- withr::with_seed(1, matrix(rnorm(1000 * length(names)), 1000, dimnames = list(NULL, names)))
+  saveRDS(data.frame(chain = rep(1:4, each = 250), iteration = rep(8 * 1:250, 4), draws), run$paths$draws)
+  drawn <- suppressMessages(draw_figures(run))
+  expect_equal(basename(drawn), "trace.png")
+  expect_lt(file.size(drawn), 150e3)
+})
+
 test_that("the prior predictive figure has the shares of the simulated data sets", {
   # two data sets of four communities, of which 1 and 3 are below 0.05
   simulated <- rbind(c(0.01, 0.5, 0.5, 0.5), c(0, 0.02, 0.044, 0.5))
@@ -176,7 +263,6 @@ test_that("the figures of a run are drawn from its records alone", {
   always <- c("trace.png", "predictive.png", "residuals.png")
   run <- complete_run(us, "r06_hierarchical", out)
   expect_setequal(draw_figures(run), file.path(run$folder, "evaluation", c(always, "state_map.png")))
-  expect_setequal(basename(draw_figures(complete_run(us, "r01_pooled", out))), always)
   run <- complete_run(california, "r02_splines", out)
   expect_setequal(basename(draw_figures(run)), c(always, "california.png"))
   # what is not there yet is left out with a message that names the file

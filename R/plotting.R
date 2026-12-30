@@ -56,6 +56,9 @@ tables_of <- function(runs, read) {
 panels_of <- function(runs) if (length(runs) > 1) ggplot2::facet_wrap(~panel, nrow = 1)
 
 percent <- function(x) paste(100 * x, "%")
+# The probability of all intervals in the figures but those of the planned comparisons, which have their own
+figure_interval <- function() read_settings("evaluation")$interval
+interval_name <- function() paste(percent(figure_interval()), "interval")
 
 #' The planned comparisons, `comparisons` of comparison.json: the difference of the scores with its interval,
 #' those that decide on the statement above the others.
@@ -63,26 +66,26 @@ plot_differences <- function(comparisons) {
   pair <- sprintf("%s \u2212 %s (%s %%)", run_name(comparisons$better), run_name(comparisons$than),
                   100 * comparisons$interval)
   groups <- c("decides on the statement", "other questions")
-  results <- c("shown", "not shown", "not reliable")
-  result <- ifelse(comparisons$marked, results[3], ifelse(comparisons$shown, results[1], results[2]))
   data <- data.frame(comparisons, pair = factor(pair, levels = rev(pair)),
                      group = factor(groups[2 - comparisons$decides], levels = groups),
-                     result = factor(result, levels = results))
+                     result = comparison_result(comparisons))
+  blue <- RUN_COLOURS[[1]]
   ggplot2::ggplot(data, ggplot2::aes(.data$difference, .data$pair)) +
     ggplot2::geom_vline(xintercept = 0, colour = INK, linewidth = 0.4) +
     ggplot2::geom_errorbar(ggplot2::aes(xmin = .data$low, xmax = .data$high), orientation = "y", width = 0,
-                           colour = RUN_COLOURS[[1]], linewidth = 0.7) +
-    ggplot2::geom_point(ggplot2::aes(shape = .data$result), colour = RUN_COLOURS[[1]], fill = "white",
-                        size = 2.6, stroke = 0.8, show.legend = TRUE) +
-    # filled, hollow and a cross
-    ggplot2::scale_shape_manual(values = setNames(c(19, 21, 4), results), drop = FALSE) +
+                           colour = blue, linewidth = 0.7) +
+    ggplot2::geom_point(ggplot2::aes(shape = .data$result, fill = .data$result), colour = blue, size = 2.4,
+                        stroke = 0.8, show.legend = TRUE) +
+    # filled triangles that point up and down, a hollow circle and a cross
+    ggplot2::scale_shape_manual(values = setNames(c(24, 25, 21, 4), RESULTS), drop = FALSE) +
+    ggplot2::scale_fill_manual(values = setNames(c(blue, blue, "white", "white"), RESULTS), drop = FALSE) +
     ggplot2::facet_grid(rows = ggplot2::vars(.data$group), scales = "free_y", space = "free_y",
                         labeller = ggplot2::label_wrap_gen(12)) +
     ggplot2::labs(y = NULL, x = paste0("Difference of the scores with its interval\n",
                                        "(above 0: the first model predicts better)")) +
     figure_theme() +
     ggplot2::theme(panel.grid.major.y = ggplot2::element_blank(), legend.location = "plot",
-                   strip.text.y = ggplot2::element_text(angle = 0), panel.spacing.y = grid::unit(10, "pt"))
+                   strip.text.y = ggplot2::element_text(angle = 0), panel.spacing.y = ggplot2::unit(10, "pt"))
 }
 
 # The scores that decide: those of the cross-validation if the run has them
@@ -90,19 +93,35 @@ deciding_scores <- function(run) {
   read.csv(if (is.null(run$metrics_kfold)) run$paths$pointwise else run$paths$pointwise_kfold)
 }
 
-#' What is left of the published rates without the predictions for left-out communities, over the published
-#' rate, with the line of a regression. One panel for each of the evaluated runs `...`.
+# The mean residual in ten groups of equal size, in the order of the predicted rate: `predicted`, `residual`
+# and the ends `low` and `high` of the interval of the mean
+residual_means <- function(scores) {
+  scores <- scores[order(scores$predicted), ]
+  residual <- scores$rate - scores$predicted
+  group <- ceiling(10 * seq_along(residual) / length(residual))
+  mean_of <- function(x) as.numeric(tapply(x, group, mean))
+  se <- as.numeric(tapply(residual, group, function(x) sd(x) / sqrt(length(x))))
+  ends <- mean_of(residual) + outer(se, qnorm(interval_ends(figure_interval())))
+  data.frame(predicted = mean_of(scores$predicted), residual = mean_of(residual), low = ends[, 1],
+             high = ends[, 2])
+}
+
+#' Published minus predicted rate of each community, over the rate that is predicted for it when it is left
+#' out, with the means of ten groups: they show in which range a model is off. One panel for each of the
+#' evaluated runs `...`. Not over the published rate: there the residuals of a perfect model rise, too,
+#' because the published rate is on both axes (see evaluation/residual_slope.json).
 plot_residuals <- function(...) {
   runs <- list(...)
-  data <- tables_of(runs, deciding_scores)
-  ggplot2::ggplot(data, ggplot2::aes(.data$rate, .data$rate - .data$predicted)) +
+  means <- tables_of(runs, function(run) residual_means(deciding_scores(run)))
+  ggplot2::ggplot(tables_of(runs, deciding_scores), ggplot2::aes(.data$predicted)) +
     ggplot2::geom_hline(yintercept = 0, colour = INK, linewidth = 0.4) +
-    ggplot2::geom_point(ggplot2::aes(colour = .data$kind), size = 0.9, alpha = 0.35, stroke = 0,
-                        shape = 16, show.legend = FALSE) +
-    ggplot2::geom_smooth(method = "lm", formula = y ~ x, se = FALSE, colour = INK, linewidth = 0.6,
-                         linetype = "dashed") +
+    ggplot2::geom_point(ggplot2::aes(y = .data$rate - .data$predicted, colour = .data$kind), size = 0.9,
+                        alpha = 0.35, stroke = 0, shape = 16, show.legend = FALSE) +
+    ggplot2::geom_linerange(ggplot2::aes(ymin = .data$low, ymax = .data$high), means, colour = INK) +
+    ggplot2::geom_point(ggplot2::aes(y = .data$residual), means, colour = INK, size = 1.3) +
     ggplot2::scale_colour_manual(values = RUN_COLOURS) +
-    ggplot2::labs(x = "Published rate", y = "Published \u2212 predicted rate") +
+    ggplot2::labs(x = "Predicted crime rate", y = "Published \u2212 predicted rate",
+                  caption = paste("Black: mean of each tenth of the communities,", interval_name())) +
     panels_of(runs) + figure_theme()
 }
 
@@ -118,7 +137,7 @@ draw_shares <- function(data) {
                         size = 1.3) +
     ggplot2::scale_fill_manual(values = setNames(OBSERVED, bars)) +
     ggplot2::scale_colour_manual(values = RUN_COLOURS,
-                                 labels = function(kind) paste0(kind, ", 95 % interval")) +
+                                 labels = function(kind) paste0(kind, ", ", interval_name())) +
     ggplot2::guides(fill = ggplot2::guide_legend(order = 1), colour = ggplot2::guide_legend(order = 2)) +
     ggplot2::scale_x_continuous(breaks = (0:5) / 5, labels = as.character) +
     ggplot2::scale_y_continuous(labels = percent, expand = ggplot2::expansion(c(0, 0.05))) +
@@ -127,7 +146,7 @@ draw_shares <- function(data) {
 }
 
 #' The share of the communities in each 0.05 of the rate: published, and in data sets that the fitted model
-#' generates, with a 95 % interval. One panel for each of the runs `...`, which describe_run() has seen.
+#' generates, with its interval. One panel for each of the runs `...`, which describe_run() has seen.
 plot_predictive <- function(...) {
   runs <- list(...)
   draw_shares(tables_of(runs, function(run) read.csv(run$paths$predictive))) + panels_of(runs)
@@ -138,8 +157,8 @@ plot_predictive <- function(...) {
 plot_prior_predictive <- function(simulated, published) {
   panels <- run_name(names(simulated))
   data <- do.call(rbind, Map(function(rates, panel) {
-    data.frame(share_table(published, bin_counts(rates), 0.95), panel = factor(panel, levels = panels),
-               kind = "prior of the model")
+    data.frame(share_table(published, bin_counts(rates), figure_interval()),
+               panel = factor(panel, levels = panels), kind = "prior of the model")
   }, unname(simulated), panels))
   draw_shares(data) +
     ggplot2::facet_wrap(~panel, ncol = if (length(simulated) > 4) 4 else length(simulated))
@@ -148,11 +167,13 @@ plot_prior_predictive <- function(simulated, published) {
 # A name of brms in words, for the parameters that plot_trace() shows by itself; others stay as they are.
 # "Intercept" of brms is the one for centred predictors, b_Intercept the one of the formula.
 parameter_name <- function(name) {
-  name <- sub("^Intercept$", "Intercept, predictors centred", name)
+  name <- sub("^Intercept", "Intercept, predictors centred", name)
+  name <- sub("centred_(phi|zoi|coi)$", "centred (\\1)", name)
   name <- sub("^b_(phi|zoi|coi)_(.*)$", "\\2 (\\1)", name)
   name <- sub("^b_", "", name)
   name <- sub("^phi$", "precision", name)
   name <- sub("^sd_state__(.*)$", "SD of states: \\1", name)
+  name <- sub("^r_state\\[(\\d+),(.*)\\]$", "state \\1: \\2", name)
   name <- sub("^cor_state__(.*)__(.*)$", "correlation: \\1, \\2", name)
   name <- sub("^sds_s([a-z]+).*$", "SD of the spline: \\1", name)
   name <- sub("^s_s([a-z]+).*(\\[\\d+\\])$", "spline: \\1 \\2", name)
@@ -175,10 +196,10 @@ plot_trace <- function(run) {
                parameter = factor(parameter_name(name), levels = parameter_name(parameters)))
   }))
   ggplot2::ggplot(data, ggplot2::aes(.data$iteration, .data$value, colour = .data$chain)) +
-    ggplot2::geom_line(linewidth = 0.25, alpha = 0.8) +
+    ggplot2::geom_line(linewidth = 0.25) +
     ggplot2::scale_colour_viridis_d(end = 0.85, name = "chain") +
     ggplot2::facet_wrap(~parameter, scales = "free_y", ncol = 3) +
-    ggplot2::guides(colour = ggplot2::guide_legend(override.aes = list(linewidth = 1, alpha = 1))) +
+    ggplot2::guides(colour = ggplot2::guide_legend(override.aes = list(linewidth = 1))) +
     ggplot2::labs(x = "Iteration after warm-up", y = NULL) +
     figure_theme() +
     ggplot2::theme(legend.title = ggplot2::element_text(), strip.text = ggplot2::element_text(size = 9),
@@ -215,7 +236,8 @@ map_theme <- function() {
   figure_theme() +
     ggplot2::theme(axis.text = ggplot2::element_blank(), axis.title = ggplot2::element_blank(),
                    panel.grid.major = ggplot2::element_blank(), legend.position = "bottom",
-                   legend.title = ggplot2::element_text(size = 10), legend.key.height = grid::unit(8, "pt"))
+                   legend.title = ggplot2::element_text(size = 10),
+                   legend.key.height = ggplot2::unit(8, "pt"))
 }
 
 #' The effect of each state in a hierarchical model, on the map of the 48 states: the posterior mean on the
@@ -318,16 +340,16 @@ png_works <- function() {
   }, error = problem, warning = problem)
 }
 
-# Write a figure as a PNG file; width and height in inches. Returns the path, or nothing with a message if
-# this computer cannot draw.
-save_figure <- function(plot, path, width = 5, height = 3.5) {
+# Write a figure as a PNG file; width and height in inches, `...` for grDevices::png(). Returns the path, or
+# nothing with a message if this computer cannot draw.
+save_figure <- function(plot, path, width = 5, height = 3.5, dpi = 200, ...) {
   if (!png_works()) {
     message("no figure ", path, ": R cannot write PNG files here. It can be drawn on another computer from ",
             "the records; for a run folder with draw_figures(open_run(folder))")
     return(character())
   }
-  ggplot2::ggsave(path, plot, width = width, height = height, dpi = 200, device = grDevices::png,
-                  type = "cairo")
+  ggplot2::ggsave(path, plot, width = width, height = height, dpi = dpi, device = grDevices::png,
+                  type = "cairo", ...)
   path
 }
 
@@ -346,7 +368,9 @@ draw_figures <- function(run) {
     save_figure(plot, file.path(run$folder, "evaluation", name), ...)
   }
   scores <- if (is.null(run$metrics_kfold)) "pointwise" else "pointwise_kfold"
-  drawn <- c(draw("trace.png", "draws", plot_trace(run), width = 7, height = 6),
+  # thousands of crossing lines with soft edges would make a file five times as large
+  drawn <- c(draw("trace.png", "draws", plot_trace(run), width = 7, height = 6, dpi = 120,
+                  antialias = "none"),
              draw("predictive.png", "predictive", plot_predictive(run)),
              draw("residuals.png", scores, plot_residuals(run)),
              if (run$model$state_effects) draw("state_map.png", "draws", plot_state_map(run)),
