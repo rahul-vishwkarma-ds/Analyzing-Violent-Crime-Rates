@@ -88,7 +88,9 @@ california_table <- function(us, raw_dir, settings) {
   rownames(table) <- NULL
   positions <- community_positions(raw_dir, table$community)
   km_per_degree_east <- 111.32 * cos(settings$origin_latitude * pi / 180)
-  to_unit_interval <- function(x) (x - min(x)) / (max(x) - min(x))
+  # The report's models read these axes from a table with 15 digits. Further digits have no meaning, but mgcv
+  # makes other spline columns from them.
+  to_unit_interval <- function(x) as.numeric(sprintf("%.15g", (x - min(x)) / (max(x) - min(x))))
   data.frame(table, latitude = positions$latitude, longitude = positions$longitude,
              east = (positions$longitude - settings$origin_longitude) * km_per_degree_east / 100,
              north = (positions$latitude - settings$origin_latitude) * 110.57 / 100,

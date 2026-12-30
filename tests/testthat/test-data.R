@@ -105,8 +105,9 @@ test_that("the original positions and their scaled axes are those of the archive
   positions <- community_positions(raw_dir, california$community)
   expect_equal(positions$latitude_original, old$Latitude, tolerance = 1e-12)
   expect_equal(positions$longitude_original, old$Longitude, tolerance = 1e-12)
-  expect_lt(max(abs(california$latitude_original_scaled - old$Latitude_scaled)), 1e-12)
-  expect_lt(max(abs(california$longitude_original_scaled - old$Longitude_scaled)), 1e-12)
+  # to the last digit: the spline columns that mgcv makes from them depend on it (test-models.R)
+  expect_identical(california$latitude_original_scaled, old$Latitude_scaled)
+  expect_identical(california$longitude_original_scaled, old$Longitude_scaled)
 })
 
 test_that("only the six wrong positions differ from the coordinate file, and the record names all twelve", {
