@@ -1,0 +1,23 @@
+{
+  "plan": "01_us_models",
+  "run": "r03_pooled_filtered",
+  "report": false,
+  "date": "2026-12-30T02:52:21Z",
+  "seconds_sampling": 61.2,
+  "seconds_total": 172.5,
+  "cores_used": 4,
+  "commit": "1c6cc87",
+  "versions": {
+    "R": "4.3.3",
+    "brms": "2.24.1",
+    "rstan": "2.39.1",
+    "StanHeaders": "2.39.2",
+    "loo": "2.10.1",
+    "posterior": "1.8.1",
+    "mgcv": "1.9.1"
+  },
+  "machine": {
+    "system": "Ubuntu 24.04.5 LTS",
+    "cpu": "Intel(R) Xeon(R) CPU @ 2.20GHz"
+  }
+}

@@ -1,0 +1,13 @@
+{
+  "max_rhat": 1.00277,
+  "worst_rhat": "zgp_gpeastnorth[120]",
+  "min_bulk_ess": 1085.73,
+  "worst_bulk_ess": "phi",
+  "min_tail_ess": 2145.49,
+  "worst_tail_ess": "phi",
+  "divergent": 0,
+  "max_treedepth_hits": 0,
+  "rhat_max": 1.01,
+  "ess_min": 400,
+  "passed": true
+}

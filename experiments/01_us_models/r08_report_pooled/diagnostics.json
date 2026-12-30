@@ -1,0 +1,13 @@
+{
+  "max_rhat": 1.00128,
+  "worst_rhat": "b_racePctWhite",
+  "min_bulk_ess": 3974.66,
+  "worst_bulk_ess": "b_PctFam2Par",
+  "min_tail_ess": 4717.31,
+  "worst_tail_ess": "b_PctKids2Par",
+  "divergent": 0,
+  "max_treedepth_hits": 0,
+  "rhat_max": 1.01,
+  "ess_min": 400,
+  "passed": true
+}

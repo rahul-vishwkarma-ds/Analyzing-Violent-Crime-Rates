@@ -1,0 +1,21 @@
+{
+  "communities": 278,
+  "score": -1127.89400771977,
+  "score_se": 16.7833739248874,
+  "elpd": 174.004072201589,
+  "mean_absolute_error": 0.104420068124325,
+  "share_inside": 0.967625899280576,
+  "residual_slope": 0.354273007527951,
+  "fit_passed": true,
+  "folds": 10,
+  "seed": 42,
+  "refits_iter": 4000,
+  "refits_adapt_delta": 0.95,
+  "refits_second_attempt": 0,
+  "refits_not_converged": 0,
+  "interval": 0.95,
+  "date": "2026-12-30T12:38:14Z",
+  "cores_used": 8,
+  "seconds_total": 4184.2,
+  "commit": "9ba3378"
+}

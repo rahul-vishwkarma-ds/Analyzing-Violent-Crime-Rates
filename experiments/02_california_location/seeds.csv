@@ -1,0 +1,4 @@
+run,seed,score,elpd,high_k,max_rhat,divergent,passed
+r05_report_gaussian_process,42,-1153.05496223354,145.299790263426,3,1.0031,0,TRUE
+r05_report_gaussian_process,43,-1151.76218632081,146.881250373421,3,1.00388,0,TRUE
+r05_report_gaussian_process,44,-1145.37633016994,151.421182311237,55,1.5287,0,FALSE

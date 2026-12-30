@@ -1,0 +1,13 @@
+{
+  "max_rhat": 1.00075,
+  "worst_rhat": "b_pctWPubAsst",
+  "min_bulk_ess": 4718.96,
+  "worst_bulk_ess": "b_Intercept",
+  "min_tail_ess": 5274.03,
+  "worst_tail_ess": "b_PctFam2Par",
+  "divergent": 0,
+  "max_treedepth_hits": 0,
+  "rhat_max": 1.01,
+  "ess_min": 400,
+  "passed": true
+}

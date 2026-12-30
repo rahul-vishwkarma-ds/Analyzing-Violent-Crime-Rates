@@ -1,0 +1,23 @@
+{
+  "plan": "02_california_location",
+  "run": "r02_splines",
+  "report": false,
+  "date": "2026-12-30T03:17:49Z",
+  "seconds_sampling": 286.5,
+  "seconds_total": 398.1,
+  "cores_used": 4,
+  "commit": "4ce242c",
+  "versions": {
+    "R": "4.3.3",
+    "brms": "2.24.1",
+    "rstan": "2.39.1",
+    "StanHeaders": "2.39.2",
+    "loo": "2.10.1",
+    "posterior": "1.8.1",
+    "mgcv": "1.9.1"
+  },
+  "machine": {
+    "system": "Debian GNU/Linux 13 (trixie)",
+    "cpu": "AMD Ryzen 7 5700G with Radeon Graphics"
+  }
+}

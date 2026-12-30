@@ -1,0 +1,13 @@
+{
+  "max_rhat": 1.00139,
+  "worst_rhat": "b_racepctblack",
+  "min_bulk_ess": 6492.2,
+  "worst_bulk_ess": "b_Intercept",
+  "min_tail_ess": 5580.44,
+  "worst_tail_ess": "b_Intercept",
+  "divergent": 0,
+  "max_treedepth_hits": 0,
+  "rhat_max": 1.01,
+  "ess_min": 400,
+  "passed": true
+}

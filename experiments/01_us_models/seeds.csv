@@ -1,0 +1,4 @@
+run,seed,score,elpd,high_k,max_rhat,divergent,passed
+r11_report_hierarchical,42,-7622.52222710926,1647.11746183256,14,1.00758,59,FALSE
+r11_report_hierarchical,43,-7623.70311908482,1645.09192881596,14,1.06884,506,FALSE
+r11_report_hierarchical,44,-7624.19748453428,1645.27314307644,14,1.00355,29,FALSE

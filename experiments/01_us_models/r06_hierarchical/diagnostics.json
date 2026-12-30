@@ -1,0 +1,13 @@
+{
+  "max_rhat": 1.00221,
+  "worst_rhat": "cor_state__PctKids2Par__PctIlleg",
+  "min_bulk_ess": 1770.19,
+  "worst_bulk_ess": "cor_state__PctKids2Par__PctIlleg",
+  "min_tail_ess": 3964.05,
+  "worst_tail_ess": "sd_state__racePctWhite",
+  "divergent": 0,
+  "max_treedepth_hits": 4000,
+  "rhat_max": 1.01,
+  "ess_min": 400,
+  "passed": true
+}

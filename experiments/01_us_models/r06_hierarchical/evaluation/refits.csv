@@ -1,0 +1,14 @@
+"left_out","attempt","max_rhat","min_bulk_ess","divergent","first_max_rhat","first_divergent","seconds","converged"
+"Vernon city",1,1.00984,907.108,0,NA,NA,903,TRUE
+"Baton Rouge city",1,1.0076,682.832,0,NA,NA,746.3,TRUE
+"Mansfield city",1,1.00577,794.841,0,NA,NA,766.7,TRUE
+"Atlanta city",2,1.00325,1828.98,0,1.00961,2,3412.7,TRUE
+"Wilkinsburg borough",2,1.00287,1472.37,0,1.00631,143,2973.8,TRUE
+"Kansas City city",1,1.00486,738.109,0,NA,NA,700.4,TRUE
+"West Hollywood city",1,1.00916,597.284,0,NA,NA,755.5,TRUE
+"Greenwood city",2,1.00192,2170.9,0,1.00932,2,4666.4,TRUE
+"Washington city",2,1.00279,1795.03,0,1.00652,4,4623.2,TRUE
+"Chester city",2,1.00277,1205.1,0,1.01085,1,3163.8,TRUE
+"Alexandria city",2,1.00186,1741,0,1.00625,1,3144.6,TRUE
+"East Chicago city",2,1.00289,1515.34,0,1.00334,6,3315.3,TRUE
+"Little Rock city",1,1.00462,700.511,0,NA,NA,983.5,TRUE

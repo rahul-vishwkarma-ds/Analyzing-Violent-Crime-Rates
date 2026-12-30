@@ -1,0 +1,17 @@
+data: us
+predictors: ten
+coordinates: corrected
+response: beta
+precision: constant
+state_effects: false
+location: none
+spline_knots: 10
+prior_intercept: normal(-1.4, 0.1)
+prior_b: normal(0, 4)
+prior_phi: gamma(2, 0.1)
+prior_b_dpar: normal(0, 2)
+prior_sd_state: exponential(3)
+prior_sds: exponential(100)
+prior_sdgp: exponential(1)
+prior_lscale: inv_gamma(1.256, 0.258)
+lscale_prior_level: parameter

@@ -1,0 +1,6 @@
+chains: 4
+iter: 4000
+warmup: 2000
+adapt_delta: 0.8
+max_treedepth: 10
+seed: 42

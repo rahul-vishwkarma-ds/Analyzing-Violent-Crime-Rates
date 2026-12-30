@@ -1,0 +1,13 @@
+{
+  "max_rhat": 1.0031,
+  "worst_rhat": "zgp_gplatitude_original_scaledlongitude_original_scaled[267]",
+  "min_bulk_ess": 1687.65,
+  "worst_bulk_ess": "lscale_gplatitude_original_scaledlongitude_original_scaled",
+  "min_tail_ess": 1619.95,
+  "worst_tail_ess": "lscale_gplatitude_original_scaledlongitude_original_scaled",
+  "divergent": 0,
+  "max_treedepth_hits": 0,
+  "rhat_max": 1.01,
+  "ess_min": 400,
+  "passed": true
+}

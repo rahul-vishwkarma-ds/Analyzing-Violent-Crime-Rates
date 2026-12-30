@@ -1,0 +1,13 @@
+{
+  "max_rhat": 1.00086,
+  "worst_rhat": "s_snorth_1[4]",
+  "min_bulk_ess": 2987.18,
+  "worst_bulk_ess": "sds_snorth_1",
+  "min_tail_ess": 5753.12,
+  "worst_tail_ess": "sds_seast_1",
+  "divergent": 0,
+  "max_treedepth_hits": 0,
+  "rhat_max": 1.01,
+  "ess_min": 400,
+  "passed": true
+}

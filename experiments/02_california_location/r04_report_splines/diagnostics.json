@@ -1,0 +1,13 @@
+{
+  "max_rhat": 1.00193,
+  "worst_rhat": "phi",
+  "min_bulk_ess": 2365.53,
+  "worst_bulk_ess": "s_slatitude_original_scaled_1[1]",
+  "min_tail_ess": 2354.45,
+  "worst_tail_ess": "s_slatitude_original_scaled_1[1]",
+  "divergent": 139,
+  "max_treedepth_hits": 0,
+  "rhat_max": 1.01,
+  "ess_min": 400,
+  "passed": false
+}

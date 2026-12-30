@@ -1,0 +1,13 @@
+{
+  "max_rhat": 1.00346,
+  "worst_rhat": "sd_state__PctIlleg",
+  "min_bulk_ess": 830.626,
+  "worst_bulk_ess": "sd_state__Intercept",
+  "min_tail_ess": 1048.93,
+  "worst_tail_ess": "sd_state__PctIlleg",
+  "divergent": 0,
+  "max_treedepth_hits": 0,
+  "rhat_max": 1.01,
+  "ess_min": 400,
+  "passed": true
+}

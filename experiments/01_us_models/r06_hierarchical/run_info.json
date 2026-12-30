@@ -1,0 +1,23 @@
+{
+  "plan": "01_us_models",
+  "run": "r06_hierarchical",
+  "report": false,
+  "date": "2026-12-30T05:22:19Z",
+  "seconds_sampling": 6477.1,
+  "seconds_total": 6615.6,
+  "cores_used": 4,
+  "commit": "627b34d",
+  "versions": {
+    "R": "4.3.3",
+    "brms": "2.24.1",
+    "rstan": "2.39.1",
+    "StanHeaders": "2.39.2",
+    "loo": "2.10.1",
+    "posterior": "1.8.1",
+    "mgcv": "1.9.1"
+  },
+  "machine": {
+    "system": "Debian GNU/Linux 13 (trixie)",
+    "cpu": "AMD Ryzen 7 5700G with Radeon Graphics"
+  }
+}

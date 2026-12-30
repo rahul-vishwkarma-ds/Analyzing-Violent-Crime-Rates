@@ -1,0 +1,11 @@
+"left_out","attempt","max_rhat","min_bulk_ess","divergent","first_max_rhat","first_divergent","seconds","converged"
+"1",1,1.00417,1050.68,0,NA,NA,849.6,TRUE
+"2",1,1.00259,1050.84,0,NA,NA,817.8,TRUE
+"3",1,1.00477,992.033,0,NA,NA,720.1,TRUE
+"4",1,1.00303,1042.81,0,NA,NA,811.2,TRUE
+"5",1,1.00209,1101.83,0,NA,NA,865.6,TRUE
+"6",1,1.00282,1238.17,0,NA,NA,825,TRUE
+"7",1,1.00373,962.789,0,NA,NA,866.4,TRUE
+"8",1,1.0051,802.708,0,NA,NA,700.6,TRUE
+"9",1,1.00233,1066.75,0,NA,NA,888.3,TRUE
+"10",1,1.00701,838.178,0,NA,NA,850.7,TRUE

@@ -1,0 +1,23 @@
+{
+  "plan": "01_us_models",
+  "run": "r11_report_hierarchical",
+  "report": true,
+  "date": "2026-12-30T03:10:33Z",
+  "seconds_sampling": 1532.9,
+  "seconds_total": 1645.4,
+  "cores_used": 4,
+  "commit": "1c6cc87",
+  "versions": {
+    "R": "4.3.3",
+    "brms": "2.24.1",
+    "rstan": "2.39.1",
+    "StanHeaders": "2.39.2",
+    "loo": "2.10.1",
+    "posterior": "1.8.1",
+    "mgcv": "1.9.1"
+  },
+  "machine": {
+    "system": "Debian GNU/Linux 13 (trixie)",
+    "cpu": "AMD EPYC 7453 28-Core Processor"
+  }
+}
