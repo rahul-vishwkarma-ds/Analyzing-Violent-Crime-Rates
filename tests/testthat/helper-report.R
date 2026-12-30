@@ -6,8 +6,7 @@
 
 us_report <- list(data = "us", predictors = "five", response = "beta", precision = "constant",
                   state_effects = FALSE, location = "none", prior_intercept = "normal(-1.4, 0.1)",
-                  prior_b = "normal(0, 4)", prior_phi = "gamma(2, 0.1)", prior_b_dpar = "normal(0, 4)",
-                  prior_sd_state = "exponential(3)")
+                  prior_b = "normal(0, 4)", prior_phi = "gamma(2, 0.1)")
 california_report <- list(data = "california", predictors = "five", coordinates = "original",
                           response = "beta", precision = "constant", state_effects = FALSE,
                           prior_intercept = "normal(-1, 0.1)")
@@ -15,8 +14,9 @@ california_report <- list(data = "california", predictors = "five", coordinates 
 report_settings <- list(
   pooled_model5 = us_report,
   pooled_model10 = modifyList(us_report, list(predictors = "ten")),
-  zoi_model_5 = modifyList(us_report, list(response = "zero_one_inflated_beta", precision = "by_predictors")),
-  hierarchical_model = modifyList(us_report, list(state_effects = TRUE)),
+  zoi_model_5 = modifyList(us_report, list(response = "zero_one_inflated_beta", precision = "by_predictors",
+                                           prior_b_dpar = "normal(0, 4)")),
+  hierarchical_model = modifyList(us_report, list(state_effects = TRUE, prior_sd_state = "exponential(3)")),
   cs_model = c(california_report, location = "splines", spline_knots = 10, prior_b = "normal(0, 1)",
                prior_phi = "gamma(4, 0.5)", prior_sds = "exponential(500)"),
   gp_model = c(california_report, location = "gaussian_process", prior_b = "normal(0, 2)",

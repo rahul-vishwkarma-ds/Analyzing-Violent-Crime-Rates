@@ -1,0 +1,59 @@
+# Models of the 278 Californian communities. What decides is the leave-one-out score, as in 01_us_models.
+# Runs, priors and comparisons were fixed on 2026-12-30, before the first fit.
+#
+# Read by read_plan("experiments/02_california_location"). `model` and `sampling` of a run are changes to
+# configs/model.yaml and configs/sampling.yaml.
+statement: >-
+  Knowing where a Californian community lies improves the prediction of its crime rate.
+
+# The corrected models share these changes to configs/model.yaml, so that they differ in the location only.
+common: {data: california, prior_intercept: "normal(-1, 1)", prior_b: "normal(0, 2)"}
+runs:
+  r01_no_location:
+    what: "five predictors, no location; the baseline"
+  # The prior for the SD of the splines, exponential(100) in configs/model.yaml, was exponential(1) in the
+  # first version of the design. It was changed on 2026-12-30, before any model was fitted: the basis columns
+  # are so large that 91 % of the simulated community means were below 0.01 or above 0.99. Now splines and
+  # Gaussian process have about the same prior size, 1.7 and 1.8 on the logit scale.
+  r02_splines:
+    what: "one cubic spline from west to east and one from south to north, 10 knots each"
+    model: {location: splines}
+  r03_gaussian_process:
+    what: "a Gaussian process over the position in kilometres"
+    model: {location: gaussian_process}
+
+# The models of the report with its own priors, coordinates and sampler settings, all written out, so that a
+# new default in configs/ cannot change them. They are not repaired if they fail the convergence check, only
+# marked.
+report_runs:
+  r04_report_splines:
+    what: "the report's splines"
+    model: {data: california, coordinates: original, location: splines, spline_knots: 10,
+            prior_intercept: "normal(-1, 0.1)", prior_b: "normal(0, 1)", prior_phi: "gamma(4, 0.5)",
+            prior_sds: "exponential(500)"}
+    sampling: {chains: 4, iter: 4000, warmup: 2000, adapt_delta: 0.8, max_treedepth: 10, seed: 42}
+  # brms does not use a prior for the length scale that is given like this, but its own default. This is the
+  # fault of the report, repeated on purpose.
+  r05_report_gaussian_process:
+    what: "the report's Gaussian process"
+    model: {data: california, coordinates: original, location: gaussian_process,
+            prior_intercept: "normal(-1, 0.1)", prior_b: "normal(0, 2)", prior_phi: "gamma(2, 0.4)",
+            prior_sdgp: "exponential(8)", prior_lscale: "exponential(2)", lscale_prior_level: class}
+    sampling: {chains: 4, iter: 4000, warmup: 2000, adapt_delta: 0.8, max_treedepth: 10, seed: 42}
+
+# Planned comparisons: score of `better` minus score of `than`, with an interval of this probability.
+# The statement counts as shown if at least one of the first two is shown. These are two chances, so both get
+# 97.5 % intervals.
+comparisons:
+  - better: r02_splines
+    than: r01_no_location
+    question: "Does the location, as two splines, improve the prediction?"
+    interval: 0.975
+  - better: r03_gaussian_process
+    than: r01_no_location
+    question: "Does the location, as a Gaussian process, improve the prediction?"
+    interval: 0.975
+  - better: r03_gaussian_process
+    than: r02_splines
+    question: "Does the Gaussian process predict better than the splines?"
+    interval: 0.95

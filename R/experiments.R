@@ -1,0 +1,208 @@
+# A plan says which models are compared, a run folder keeps everything about one fitted model.
+#
+#   plan <- read_plan("experiments/01_us_models")            # hypothesis.yaml, checked
+#   plan$runs$r02_pooled_ten$model                           # the settings of a run: configs/ and its changes
+#   run <- fit_run(plan, "r02_pooled_ten")                   # samples, writes the folder r02_pooled_ten/
+#   fit_run(plan, "r02_pooled_ten", out_dir = "elsewhere")   # the same in elsewhere/r02_pooled_ten/
+#
+#   run <- open_run("experiments/01_us_models/r02_pooled_ten")
+#   if (is_fitted(run)) run$diagnostics$passed               # also run$model, run$sampling, run$info
+#   readRDS(run$paths$draws)
+#   check_run(plan, "r02_pooled_ten")                        # stops if it was fitted with other settings
+
+PLAN_KEYS <- c("statement", "common", "runs", "report_runs", "comparisons")
+COMPARISON_KEYS <- c("better", "than", "question", "interval")
+
+# What a run folder holds. run_info.json is written last and marks the fit as finished, metrics.json does the
+# same for the evaluation. Git ignores fit.rds.
+RUN_FILES <- c(model = "model.yaml", sampling = "sampling.yaml", fit = "fit.rds", draws = "draws.rds",
+               diagnostics = "diagnostics.json", info = "run_info.json", pointwise = "pointwise.csv",
+               metrics = "evaluation/metrics.json")
+
+# The packages whose versions are recorded
+RECORDED_PACKAGES <- c("brms", "rstan", "StanHeaders", "loo", "posterior", "mgcv")
+
+# Stops with the place in the plan if `given` has other keys than `allowed`, or lacks one of `needed`
+check_keys <- function(given, allowed, where, needed = allowed) {
+  unknown <- setdiff(names(given), allowed)
+  missing <- setdiff(needed, names(given))
+  if (length(unknown) > 0) stop(where, ": unknown keys: ", paste(unknown, collapse = ", "), call. = FALSE)
+  if (length(missing) > 0) stop(where, ": missing keys: ", paste(missing, collapse = ", "), call. = FALSE)
+}
+
+# One entry of `runs` or `report_runs`: its line of text and the full settings, with the changes of the plan
+planned_run <- function(entry, common, where) {
+  check_keys(entry, c("what", "model", "sampling"), where, needed = "what")
+  tryCatch(
+    list(what = entry$what,
+         model = read_settings("model", changes = utils::modifyList(as.list(common), as.list(entry$model))),
+         sampling = read_settings("sampling", changes = as.list(entry$sampling))),
+    error = function(e) stop(where, ": ", conditionMessage(e), call. = FALSE))
+}
+
+# The planned comparisons as a data frame with the columns COMPARISON_KEYS
+planned_comparisons <- function(entries, labels, file) {
+  rows <- lapply(seq_along(entries), function(i) {
+    entry <- entries[[i]]
+    where <- paste0(file, ", comparison ", i)
+    check_keys(entry, COMPARISON_KEYS, where)
+    unknown <- setdiff(c(entry$better, entry$than), labels)
+    if (length(unknown) > 0) stop(where, ": there is no run ", paste(unknown, collapse = ", "), call. = FALSE)
+    if (!a_share$ok(entry$interval)) stop(where, ": interval must be ", a_share$expected, call. = FALSE)
+    as.data.frame(entry[COMPARISON_KEYS])
+  })
+  do.call(rbind, rows)
+}
+
+#' Read <folder>/hypothesis.yaml. Returns a list of class crime_plan: `name` and `folder` of the plan,
+#' `statement`, `runs` and `report_runs` (by label: `what`, `model`, `sampling`; settings are complete, with
+#' the changes of the plan) and `comparisons`, a data frame. A mistake in the file is an error.
+read_plan <- function(folder) {
+  file <- file.path(folder, "hypothesis.yaml")
+  if (!file.exists(file)) stop("no plan: there is no file ", file)
+  plan <- yaml::read_yaml(file)
+  check_keys(plan, PLAN_KEYS, file, needed = setdiff(PLAN_KEYS, "common"))
+  labels <- c(names(plan$runs), names(plan$report_runs))
+  wrong <- grep("^r[0-9]{2}_[a-z0-9_]+$", labels, value = TRUE, invert = TRUE)
+  if (length(wrong) > 0) stop(file, ": a label must look like r01_pooled, not ", wrong[1])
+  if (anyDuplicated(labels)) stop(file, ": ", labels[anyDuplicated(labels)], " is there twice")
+
+  runs <- function(entries, common = list()) {
+    Map(function(entry, label) planned_run(entry, common, paste0(file, ", ", label)), entries, names(entries))
+  }
+  folder <- normalizePath(folder)
+  structure(list(name = basename(folder), folder = folder, statement = plan$statement,
+                 runs = runs(plan$runs, plan$common),        # `common` holds for the corrected models only
+                 report_runs = runs(plan$report_runs),
+                 comparisons = planned_comparisons(plan$comparisons, labels, file)),
+            class = "crime_plan")
+}
+
+# The run `label` of the plan, corrected or report's; stops with the list of labels if there is none
+find_run <- function(plan, label) {
+  runs <- c(plan$runs, plan$report_runs)
+  if (!label %in% names(runs)) {
+    stop("no run '", label, "' in ", plan$name, "; there are: ", paste(names(runs), collapse = ", "))
+  }
+  runs[[label]]
+}
+
+#' A run folder as a list of class crime_run: `label`, `folder` and `paths` (of all files a run folder can
+#' hold, by the names of RUN_FILES), and what the small records hold: `model`, `sampling`, `diagnostics` and
+#' `info` if the run is fitted, `metrics` if it is evaluated, NULL otherwise. The folder need not exist.
+open_run <- function(folder) {
+  folder <- normalizePath(folder, mustWork = FALSE)
+  paths <- as.list(setNames(file.path(folder, RUN_FILES), names(RUN_FILES)))
+  run <- structure(list(label = basename(folder), folder = folder, paths = paths), class = "crime_run")
+  if (is_fitted(run)) {
+    run$model <- read_settings("model", path = paths$model)
+    run$sampling <- read_settings("sampling", path = paths$sampling)
+    run$diagnostics <- read_record(paths$diagnostics)
+    run$info <- read_record(paths$info)
+  }
+  if (is_evaluated(run)) run$metrics <- read_record(paths$metrics)
+  run
+}
+
+# A JSON record as a list; null, which stands for a missing number, becomes NA again
+read_record <- function(path) {
+  lapply(jsonlite::read_json(path, simplifyVector = TRUE), function(value) if (is.null(value)) NA else value)
+}
+
+#' Is the fit finished? run_info.json, the last file of a fit, is there.
+is_fitted <- function(run) file.exists(run$paths$info)
+
+#' Is the evaluation finished? evaluation/metrics.json, its last file, is there.
+is_evaluated <- function(run) file.exists(run$paths$metrics)
+
+#' The brmsfit of a run. Git ignores it, so it is only on the computer where the run was fitted.
+load_fit <- function(run) {
+  if (!file.exists(run$paths$fit)) {
+    stop(run$label, " has no fit.rds here: fits are not in git, only their records are")
+  }
+  readRDS(run$paths$fit)
+}
+
+#' Stop if the run `label` in `out_dir` was fitted with other settings than the plan and configs/ have now.
+#' The message names every setting that differs.
+check_run <- function(plan, label, out_dir = plan$folder) {
+  planned <- find_run(plan, label)
+  run <- open_run(file.path(out_dir, label))
+  if (!is_fitted(run)) stop(label, " is not fitted in ", out_dir)
+  differences <- unlist(lapply(c("model", "sampling"), function(section) {
+    now <- planned[[section]]
+    then <- run[[section]]
+    differ <- names(now)[!mapply(function(a, b) isTRUE(all.equal(a, b)), now, then)]
+    vapply(differ, function(key) {
+      paste0(key, " is ", format(then[[key]]), ", but the plan has ", format(now[[key]]))
+    }, "")
+  }))
+  if (length(differences) > 0) {
+    stop(label, " in ", run$folder, " was fitted with other settings: ", paste(differences, collapse = "; "),
+         ". Change the settings back, or use another folder")
+  }
+  invisible(run)
+}
+
+#' Fit the run `label` of a plan and write its folder <out_dir>/<label>/ with all records of the fit. Stops if
+#' this folder already holds a finished run; the files of an unfinished one are replaced. Returns the
+#' crime_run.
+fit_run <- function(plan, label, out_dir = plan$folder) {
+  planned <- find_run(plan, label)
+  fit_into(file.path(out_dir, label), planned$model, planned$sampling,
+           about = list(plan = plan$name, run = label, report = label %in% names(plan$report_runs)))
+}
+
+# Fit the model of any settings into a run folder. `about` are the first entries of run_info.json.
+fit_into <- function(folder, model, sampling, about = list()) {
+  run <- open_run(folder)
+  if (is_fitted(run)) {
+    stop(run$label, " is already fitted in ", run$folder, "; delete this folder or use another one")
+  }
+  started <- Sys.time()
+  commit <- git_describe()   # now: the code may change while the model is sampled
+  spec <- model_spec(model)
+  # nothing of an earlier fit may be taken for a result of this one
+  unlink(c(unlist(run$paths), file.path(run$folder, "evaluation")), recursive = TRUE)
+  dir.create(run$folder, recursive = TRUE, showWarnings = FALSE)
+  write_settings(model, run$paths$model)
+  write_settings(sampling, run$paths$sampling)
+
+  fit <- fit_model(spec, sampling)
+  saveRDS(fit, run$paths$fit)
+  saveRDS(compact_draws(fit), run$paths$draws, compress = "xz")
+  write_record(diagnose(fit, read_settings("evaluation")), run$paths$diagnostics)
+
+  versions <- vapply(RECORDED_PACKAGES, function(name) as.character(utils::packageVersion(name)), "")
+  info <- list(date = format(Sys.time(), "%Y-%m-%dT%H:%M:%SZ", tz = "UTC"),
+               seconds_sampling = round(sampling_seconds(fit), 1),
+               seconds_total = round(as.numeric(Sys.time() - started, units = "secs"), 1),
+               commit = commit,
+               versions = as.list(c(R = as.character(getRversion()), versions)),
+               machine = machine_info())
+  write_record(c(about, info), run$paths$info)
+  open_run(run$folder)
+}
+
+# Kind of computer: operating system, processor, number of cores. Never its name, its user or a folder.
+machine_info <- function() {
+  cpu <- if (file.exists("/proc/cpuinfo")) grep("^model name", readLines("/proc/cpuinfo"), value = TRUE)
+  list(system = utils::osVersion,
+       cpu = if (length(cpu) > 0) sub("^model name\\s*:\\s*", "", cpu[1]) else NA,
+       cores = parallel::detectCores())
+}
+
+#' The commit of the code: its short hash, with "-dirty" if tracked files other than .Rhistory have changes
+#' that are not committed. In a copy without .git, as on the cluster, the text of the file COMMIT, or
+#' "unknown" if there is none.
+git_describe <- function(folder = project_root()) {
+  if (!file.exists(file.path(folder, ".git"))) {
+    file <- file.path(folder, "COMMIT")
+    return(if (file.exists(file)) trimws(readLines(file, n = 1, warn = FALSE)) else "unknown")
+  }
+  git <- function(...) system2("git", c("-C", shQuote(folder), ...), stdout = TRUE)
+  commit <- git("rev-parse", "--short", "HEAD")
+  if (length(commit) != 1) stop("git gives no commit for ", folder)
+  changed <- git("status", "--porcelain", "--untracked-files=no", "--", ".", shQuote(":(exclude).Rhistory"))
+  paste0(commit, if (length(changed) > 0) "-dirty")
+}

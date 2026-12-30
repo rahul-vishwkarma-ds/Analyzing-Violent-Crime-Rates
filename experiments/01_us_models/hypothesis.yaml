@@ -1,0 +1,87 @@
+# Models of all 1,994 US communities. What decides is the leave-one-out score: the log probability that a
+# model gives to the published rate, rounded to 0.01, of a community that it has not seen. Runs, priors and
+# comparisons were fixed on 2026-12-30, before the first fit.
+#
+# Read by read_plan("experiments/01_us_models"). `model` and `sampling` of a run are changes to
+# configs/model.yaml and configs/sampling.yaml.
+statement: >-
+  Letting intercept and slopes vary by state predicts the crime rate of a left-out community better than a
+  pooled model.
+
+# the corrected models
+runs:
+  r01_pooled:
+    what: "five predictors, one intercept and one set of slopes for all states; the baseline"
+  r02_pooled_ten:
+    what: "the ten best predictors instead of five"
+    model: {predictors: ten}
+  r03_pooled_filtered:
+    what: "a check: the five best predictors of which no pair correlates more than 0.7"
+    model: {predictors: filtered}
+  r04_varying_precision:
+    what: "the precision depends on the predictors, too"
+    model: {precision: by_predictors}
+  r05_zero_one_inflated:
+    what: "r04 with separate probabilities for rates of exactly 0 and 1"
+    model: {response: zero_one_inflated_beta, precision: by_predictors}
+  r06_hierarchical:
+    what: "intercept and slopes vary by state"
+    model: {state_effects: true}
+  r07_hierarchical_zero_one:
+    what: "r05 with intercept and slopes of the mean varying by state"
+    model: {response: zero_one_inflated_beta, precision: by_predictors, state_effects: true}
+
+# The models of the report with its own priors and sampler settings, all written out, so that a new default in
+# configs/ cannot change them. They are not repaired if they fail the convergence check, only marked.
+report_runs:
+  r08_report_pooled:
+    what: "the report's pooled model with five predictors"
+    model: {prior_intercept: "normal(-1.4, 0.1)", prior_b: "normal(0, 4)", prior_phi: "gamma(2, 0.1)"}
+    sampling: {chains: 4, iter: 4000, warmup: 2000, adapt_delta: 0.8, max_treedepth: 10, seed: 42}
+  r09_report_pooled_ten:
+    what: "the report's pooled model with ten predictors"
+    model: {predictors: ten,
+            prior_intercept: "normal(-1.4, 0.1)", prior_b: "normal(0, 4)", prior_phi: "gamma(2, 0.1)"}
+    sampling: {chains: 4, iter: 4000, warmup: 2000, adapt_delta: 0.8, max_treedepth: 10, seed: 42}
+  r10_report_zero_one_inflated:
+    what: "the report's zero-one-inflated model; it now sees the real zeros and ones"
+    model: {response: zero_one_inflated_beta, precision: by_predictors,
+            prior_intercept: "normal(-1.4, 0.1)", prior_b: "normal(0, 4)", prior_b_dpar: "normal(0, 4)"}
+    sampling: {chains: 4, iter: 8000, warmup: 4000, adapt_delta: 0.8, max_treedepth: 12, seed: 42}
+  r11_report_hierarchical:
+    what: "the report's hierarchical model"
+    model: {state_effects: true, prior_intercept: "normal(-1.4, 0.1)", prior_b: "normal(0, 4)",
+            prior_phi: "gamma(2, 0.1)", prior_sd_state: "exponential(3)"}
+    sampling: {chains: 4, iter: 4000, warmup: 2000, adapt_delta: 0.8, max_treedepth: 10, seed: 42}
+
+# Planned comparisons: score of `better` minus score of `than`, with an interval of this probability.
+# The first one decides the statement.
+comparisons:
+  - better: r06_hierarchical
+    than: r01_pooled
+    question: "Do intercept and slopes that vary by state improve the prediction?"
+    interval: 0.95
+  - better: r02_pooled_ten
+    than: r01_pooled
+    question: "Do ten predictors predict better than five?"
+    interval: 0.95
+  - better: r03_pooled_filtered
+    than: r01_pooled
+    question: "Do five predictors without strong correlations predict better than the five best?"
+    interval: 0.95
+  - better: r04_varying_precision
+    than: r01_pooled
+    question: "Does a precision that depends on the predictors improve the prediction?"
+    interval: 0.95
+  - better: r05_zero_one_inflated
+    than: r04_varying_precision
+    question: "Do separate probabilities for rates of 0 and 1 improve the prediction?"
+    interval: 0.95
+  - better: r07_hierarchical_zero_one
+    than: r05_zero_one_inflated
+    question: "Do the state effects also help in the zero-one-inflated model?"
+    interval: 0.95
+  - better: r07_hierarchical_zero_one
+    than: r06_hierarchical
+    question: "Do varying precision and zero-one inflation together improve the hierarchical model?"
+    interval: 0.95

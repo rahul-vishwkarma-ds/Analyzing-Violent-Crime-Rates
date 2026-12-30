@@ -144,15 +144,20 @@ write_table <- function(table, path) {
   })
 }
 
+# A list as a JSON file with 15 digits; a missing number becomes null
+write_record <- function(record, path) {
+  with_file(path, function(file) {
+    jsonlite::write_json(record, file, auto_unbox = TRUE, pretty = TRUE, digits = NA, na = "null")
+  })
+}
+
 #' Write what prepare_data() returned: us.csv, california.csv and preparation_info.json.
 write_data <- function(prepared, processed_dir) {
   dir.create(processed_dir, recursive = TRUE, showWarnings = FALSE)
   for (name in c("us", "california")) {
     write_table(prepared[[name]], file.path(processed_dir, paste0(name, ".csv")))
   }
-  with_file(file.path(processed_dir, RECORD_FILE), function(file) {
-    jsonlite::write_json(prepared$info, file, auto_unbox = TRUE, pretty = TRUE, digits = NA)
-  })
+  write_record(prepared$info, file.path(processed_dir, RECORD_FILE))
 }
 
 # What differs between the record of a preparation and configs/data.yaml and the raw files of today
