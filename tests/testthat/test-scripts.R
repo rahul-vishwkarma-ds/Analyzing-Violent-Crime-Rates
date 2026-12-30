@@ -266,6 +266,11 @@ test_that("the whole chain: small models are fitted, evaluated, cross-validated 
   expect_equal(effect$community, load_data("california")$community)
   expect_equal(effect$mean, colMeans(splines), tolerance = 1e-10)
   expect_equal(effect$sd, apply(splines, 2, sd), tolerance = 1e-10)
+  # and the residuals of the record are those of the posterior mean of brms
+  published <- read.csv(runs[[2]]$paths$pointwise)$rate
+  residual <- published - colMeans(brms::posterior_epred(fit))
+  slopes <- read_record(runs[[2]]$paths$residual_slope)
+  expect_equal(slopes$over_published, cov(residual, published) / var(published), tolerance = 1e-10)
   expect_gt(file.size(file.path(runs[[2]]$folder, "evaluation/california.png")), 5000)
   expect_false(file.exists(file.path(runs[[1]]$folder, "evaluation/california.png")))
 

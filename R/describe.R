@@ -2,6 +2,7 @@
 #
 #   run <- describe_run(open_run("experiments/02_california_location/r02_splines"))   # needs fit.rds
 #   read.csv(run$paths$predictive)          # share of the communities per 0.05 of the rate
+#   read_record(run$paths$residual_slope)   # how residuals rise with the rate, published and simulated
 #   read.csv(run$paths$location_effect)     # effect of the position of each community
 #
 # The scores are the work of evaluate_run(); nothing here depends on them or changes them.
@@ -29,14 +30,43 @@ share_table <- function(published, counts, interval) {
              predicted = colMeans(shares), lower = ends[1, ], upper = ends[2, ])
 }
 
-# The shares that a model predicts: each draw gives one replicated data set of all communities.
-# `parameters(rows)` gives the draws of the parameters for these communities, as parameter_draws() does. They
-# are asked for in blocks, to save memory.
-predictive_shares <- function(parameters, published, interval) {
-  rows <- seq_along(published)
-  blocks <- split(rows, ceiling(rows / 200))
-  counts <- lapply(blocks, function(block) bin_counts(drawn_rate(parameters(block))))
-  share_table(published, Reduce(`+`, counts), interval)
+# Data sets of `n` communities that a model generates, one for each draw, and what the records need of them:
+# `counts` of bin_counts(); `predicted`, the posterior mean of the rate of each community; and `slopes`, for
+# each data set the slope of simulated minus predicted rate over the simulated rate. `parameters(rows)` gives
+# the draws of the parameters for these communities, as parameter_draws() does. They are asked for in blocks,
+# to save memory.
+simulated_rates <- function(parameters, n) {
+  rows <- seq_len(n)
+  parts <- lapply(unname(split(rows, ceiling(rows / 200))), function(block) {
+    draws <- parameters(block)
+    predicted <- colMeans(expected_rate(draws))
+    rates <- drawn_rate(draws)
+    rounded <- round(100 * rates) / 100
+    list(predicted = predicted,
+         sums = list(counts = bin_counts(rates), rate = rowSums(rounded), square = rowSums(rounded^2),
+                     product = drop(rounded %*% predicted)))
+  })
+  predicted <- unlist(lapply(parts, `[[`, "predicted"))
+  sums <- Reduce(function(a, b) Map(`+`, a, b), lapply(parts, `[[`, "sums"))
+  covariance <- sums$product - sum(predicted) * sums$rate / n
+  variance <- sums$square - sums$rate^2 / n
+  # the slope of (rate - predicted) over the rate
+  list(counts = sums$counts, predicted = predicted, slopes = 1 - covariance / variance)
+}
+
+# The slope of the residuals, published minus predicted, over the published and over the predicted rates. The
+# first one rises for every model that does not predict perfectly, because the published rate is on both axes.
+# So it means something only next to the same slope in the data sets that the model itself generates,
+# `simulated` of simulated_rates(): their mean and the ends of the central interval.
+#
+# The predictions are the posterior means of the fit to all communities, for the published and the simulated
+# rates alike. They are not those of pointwise.csv, which leave out the community that they predict.
+slope_record <- function(published, simulated, interval) {
+  residual <- published - simulated$predicted
+  slope_over <- function(x) cov(residual, x) / var(x)
+  ends <- quantile(simulated$slopes, interval_ends(interval), names = FALSE)
+  list(over_published = slope_over(published), over_published_simulated = mean(simulated$slopes),
+       lower = ends[1], upper = ends[2], over_predicted = slope_over(simulated$predicted))
 }
 
 # Mean and SD over the draws of the effect of the location on the logit of the mean, for each community: the
@@ -51,11 +81,16 @@ location_effect <- function(mu, draws, data) {
 
 draws_of <- function(fit) posterior::as_draws_matrix(fit)
 
-#' Write the tables that the figures of a fitted run need: evaluation/predictive.csv with the columns `from`,
-#' `to`, `observed` (share of the published rates in this bin), `predicted`, `lower` and `upper` (mean and
-#' 95 % interval of this share in replicated data sets); and, for a model with a location,
-#' evaluation/location_effect.csv with `community`, `mean` and `sd` of the effect of the location on the logit
-#' scale. Needs fit.rds. No other file of the run is changed. Returns the crime_run.
+#' Write what the figures and the report need from the fit of a run:
+#' - evaluation/predictive.csv: `from`, `to`, `observed` (share of the published rates in this bin),
+#'   `predicted`, `lower` and `upper` (mean and interval of this share in data sets that the model generates);
+#' - evaluation/residual_slope.json: `over_published`, the slope of published minus predicted rate over the
+#'   published rate; `over_published_simulated`, `lower` and `upper`, the mean and the interval of the same
+#'   slope in the generated data sets; `over_predicted`, the slope over the predicted rate;
+#' - for a model with a location, evaluation/location_effect.csv: `community`, `mean` and `sd` of the effect
+#'   of the location on the logit scale.
+#' The intervals have the probability `interval` of configs/evaluation.yaml. Needs fit.rds. No other file of
+#' the run is changed. Returns the crime_run.
 describe_run <- function(run) {
   if (!is_fitted(run)) stop(run$label, " is not fitted in ", run$folder)
   fit <- load_fit(run)
@@ -70,9 +105,10 @@ describe_run <- function(run) {
     parameters <- function(rows) lapply(all_rows, function(x) x[, rows, drop = FALSE])
     write_table(location_effect(all_rows$mu, draws_of(fit), spec$data), run$paths$location_effect)
   }
-  shares <- withr::with_seed(run$sampling$seed, {
-    predictive_shares(parameters, spec$data$published_rate, read_settings("evaluation")$interval)
-  })
-  write_table(shares, run$paths$predictive)
+  published <- spec$data$published_rate
+  interval <- read_settings("evaluation")$interval
+  simulated <- withr::with_seed(run$sampling$seed, simulated_rates(parameters, length(published)))
+  write_table(share_table(published, simulated$counts, interval), run$paths$predictive)
+  write_record(slope_record(published, simulated, interval), run$paths$residual_slope)
   open_run(run$folder)
 }

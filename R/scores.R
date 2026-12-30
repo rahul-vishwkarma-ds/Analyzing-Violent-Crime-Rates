@@ -360,7 +360,9 @@ summarise_scores <- function(scores) {
        elpd = sum(scores$elpd),
        mean_absolute_error = mean(abs(residual)),
        share_inside = mean(inside),
-       # the pattern that the report describes: low rates are predicted too high, high ones too low
+       # the pattern that the report describes: low rates are predicted too high, high ones too low. A
+       # positive value is no defect: the published rate is on both axes, so a perfect model has one, too. Its
+       # size in data from the model itself is in evaluation/residual_slope.json, see describe_run().
        residual_slope = cov(residual, scores$rate) / var(scores$rate))
 }
 

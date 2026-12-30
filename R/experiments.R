@@ -27,7 +27,8 @@ RUN_FILES <- c(model = "model.yaml", sampling = "sampling.yaml", fit = "fit.rds"
                refits = "evaluation/refits.csv", metrics = "evaluation/metrics.json",
                pointwise_kfold = "pointwise_kfold.csv", refits_kfold = "evaluation/refits_kfold.csv",
                metrics_kfold = "evaluation/metrics_kfold.json",
-               predictive = "evaluation/predictive.csv",             # these two: see describe_run()
+               predictive = "evaluation/predictive.csv",             # these three: see describe_run()
+               residual_slope = "evaluation/residual_slope.json",
                location_effect = "evaluation/location_effect.csv",
                saved_refits = "refits", saved_folds = "refits_kfold")
 
