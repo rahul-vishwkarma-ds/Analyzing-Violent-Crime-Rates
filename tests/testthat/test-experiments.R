@@ -441,8 +441,10 @@ test_that("the statement is shown if one deciding comparison is shown to be bett
     c(record$statement_shown, record$comparisons$shown)
   }
   expect_equal(verdict(better = list(r03_gaussian_process = 1)), c(TRUE, FALSE, TRUE, TRUE))
-  # both are shown to be worse than the model without a location, or only the third comparison is shown
-  expect_equal(verdict(better = list(r01_no_location = 1)), c(FALSE, TRUE, TRUE, FALSE))
+  # both are shown to be worse than the model without a location; that the process is better than the splines
+  # does not decide
+  expect_equal(verdict(better = list(r01_no_location = 2, r03_gaussian_process = 1)),
+               c(FALSE, TRUE, TRUE, TRUE))
   expect_equal(verdict(), c(FALSE, FALSE, FALSE, FALSE))
   # a run that did not converge shows nothing
   expect_equal(verdict(better = list(r03_gaussian_process = 1), failed = "r03_gaussian_process"),
