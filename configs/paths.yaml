@@ -1,0 +1,6 @@
+# Folders. Read by read_settings("paths"). Relative paths are relative to the project root.
+
+raw_dir: data/raw               # the original files and the coordinate corrections
+processed_dir: data/processed   # the tables made from them
+experiments_dir: experiments    # one folder per plan, one folder per run
+report_dir: report              # the reports and their figures

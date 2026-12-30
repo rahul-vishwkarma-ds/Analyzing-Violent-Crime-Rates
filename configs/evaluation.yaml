@@ -1,0 +1,8 @@
+# Convergence check and scores. Read by read_settings("evaluation").
+
+rhat_max: 1.01       # a run passes with Rhat at most this,
+ess_min: 400         # bulk and tail ESS at least this, and no divergent transition
+pareto_k_max: 0.7    # communities above this are left out in a real refit
+max_refits: 20       # with more of them in one corrected run: cross-validation for all corrected runs
+folds: 10
+interval: 0.95       # of differences and predictions

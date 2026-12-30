@@ -1,0 +1,24 @@
+Package: crimebayes
+Title: Bayesian Regression of Violent Crime Rates of US Communities
+Version: 0.1.0
+Author: Lennart Koppe, Rahul Vishwkarma, Samuel Trippler
+Description: Beta and zero-one-inflated beta regression with 'brms' for the violent crime rates of 1,994 US
+    communities, with state effects and, for California, spatial effects. Settings in YAML files, experiment
+    plans with one folder per run, and records from which every reported number comes.
+Depends: R (>= 4.3)
+Imports:
+    brms,
+    caret,
+    ggplot2,
+    jsonlite,
+    loo,
+    maps,
+    mgcv,
+    posterior,
+    rstan,
+    yaml
+Suggests:
+    knitr,
+    pkgload,
+    testthat
+Encoding: UTF-8

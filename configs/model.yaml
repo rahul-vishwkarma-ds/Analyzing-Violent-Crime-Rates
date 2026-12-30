@@ -1,0 +1,21 @@
+# One model. Read by read_settings("model"). The defaults are the corrected pooled US model with five
+# predictors; a run changes what differs. Priors are written in brms syntax.
+
+data: us                      # us, california
+predictors: five              # five, ten, filtered (the five that pass the correlation filter)
+coordinates: corrected        # corrected (kilometres), original (as in the report: two scaled axes)
+response: beta                # beta, zero_one_inflated_beta
+precision: constant           # constant, by_predictors
+state_effects: false          # true: intercept and slopes vary by state
+location: none                # none, splines, gaussian_process
+spline_knots: 10              # per direction
+
+prior_intercept: "normal(-1.4, 1)"
+prior_b: "normal(0, 4)"                # coefficients of the mean
+prior_phi: "gamma(2, 0.1)"             # precision, if constant
+prior_b_dpar: "normal(0, 2)"           # coefficients of precision, zoi and coi
+prior_sd_state: "exponential(3)"       # spread between the states
+prior_sds: "exponential(1)"            # wiggliness of the splines
+prior_sdgp: "exponential(1)"           # size of the Gaussian process
+prior_lscale: "inv_gamma(1.256, 0.258)"   # length scale in 100 km: 1 % below 5 km, 1 % above 900 km
+lscale_prior_level: parameter         # parameter (brms uses it), class (as in the report)

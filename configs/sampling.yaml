@@ -1,0 +1,8 @@
+# Sampling with Stan. Read by read_settings("sampling"). A run of the report's settings changes these.
+
+chains: 4
+iter: 4000           # per chain, warm-up included
+warmup: 2000
+adapt_delta: 0.95
+max_treedepth: 10
+seed: 42

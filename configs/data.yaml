@@ -1,0 +1,9 @@
+# Preparation of the data. Read by read_settings("data").
+
+clamp_epsilon: 1.0e-6        # beta models: rates of 0 and 1 are moved to this distance inside (0, 1)
+correlation_cutoff: 0.7      # filtered predictors: no pair correlates more than this
+california_code: 6           # state code of California in the data
+
+# corrected coordinates become kilometres east and north of this point
+origin_longitude: -119.5
+origin_latitude: 37

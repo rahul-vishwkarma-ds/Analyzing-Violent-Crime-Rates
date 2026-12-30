@@ -1,0 +1,10 @@
+# Exports and S3 methods of crimebayes, written by hand.
+
+export(parse_changes)
+export(project_root)
+export(read_settings)
+export(write_settings)
+
+S3method("$<-", crime_settings)
+S3method("[<-", crime_settings)
+S3method("[[<-", crime_settings)
