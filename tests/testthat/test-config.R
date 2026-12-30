@@ -41,8 +41,10 @@ test_that("the default model is the corrected pooled US model with five predicto
 })
 
 test_that("sampling, evaluation, data and paths have the values of the design", {
-  expect_equal(c(unclass(read_settings("sampling")))[1:6],
-               list(chains = 4, iter = 4000, warmup = 2000, adapt_delta = 0.95, max_treedepth = 10, seed = 42))
+  sampling <- read_settings("sampling")
+  keys <- c("chains", "iter", "warmup", "adapt_delta", "max_treedepth", "seed")
+  expect_equal(unlist(sampling[keys]),
+               c(chains = 4, iter = 4000, warmup = 2000, adapt_delta = 0.95, max_treedepth = 10, seed = 42))
   evaluation <- read_settings("evaluation")
   keys <- c("rhat_max", "ess_min", "pareto_k_max", "max_refits", "folds", "interval")
   expect_equal(unlist(evaluation[keys]),
