@@ -120,7 +120,7 @@ prepare_data <- function(settings, raw_dir = read_settings("paths")$raw_dir) {
   list(us = us, california = california, info = info)
 }
 
-# Calls write(file) with `path` opened as a binary file. Opened as text, as write.csv does by itself, every line
+# Calls write(file) with `path` opened as a binary file. Opened as text, as write.csv does by itself, a line
 # would end in \r\n on Windows, whatever `eol` says, and the same tables would have other MD5 sums there.
 with_file <- function(path, write) {
   file <- file(path, "wb")
