@@ -44,12 +44,14 @@ test_that("sampling, evaluation, data and paths have the values of the design", 
   expect_equal(c(unclass(read_settings("sampling")))[1:6],
                list(chains = 4, iter = 4000, warmup = 2000, adapt_delta = 0.95, max_treedepth = 10, seed = 42))
   evaluation <- read_settings("evaluation")
-  expect_equal(unlist(evaluation[c("rhat_max", "ess_min", "pareto_k_max", "max_refits", "folds", "interval")]),
+  keys <- c("rhat_max", "ess_min", "pareto_k_max", "max_refits", "folds", "interval")
+  expect_equal(unlist(evaluation[keys]),
                c(rhat_max = 1.01, ess_min = 400, pareto_k_max = 0.7, max_refits = 20, folds = 10,
                  interval = 0.95))
   data <- read_settings("data")
-  expect_equal(unlist(data[c("clamp_epsilon", "correlation_cutoff", "california_code", "origin_longitude",
-                             "origin_latitude")]),
+  keys <- c("clamp_epsilon", "correlation_cutoff", "california_code",
+            "origin_longitude", "origin_latitude")
+  expect_equal(unlist(data[keys]),
                c(clamp_epsilon = 1e-6, correlation_cutoff = 0.7, california_code = 6,
                  origin_longitude = -119.5, origin_latitude = 37))
   paths <- read_settings("paths")
