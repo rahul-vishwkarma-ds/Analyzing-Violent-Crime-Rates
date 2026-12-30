@@ -69,7 +69,7 @@ test_that("the predictive figure has the observed and the predicted shares of th
 
 test_that("the effect of a state is that for a community with average predictors", {
   run <- recorded_run(us, "r06_hierarchical", withr::local_tempdir())
-  data <- load_data("us")
+  data <- data_of(us)
   terms <- c("Intercept", predictor_set(data, "five"))
   names <- c(outer(unique(data$state), terms, function(state, term) sprintf("r_state[%d,%s]", state, term)))
   draws <- some_draws(setNames(numeric(length(names)), names))
@@ -96,7 +96,7 @@ test_that("the effect of a state is that for a community with average predictors
 
 test_that("the map of California has every community at its position, with one scale for all runs", {
   out <- withr::local_tempdir()
-  table <- load_data("california")
+  table <- data_of(california)
   effect <- data.frame(community = table$community, mean = seq(-0.3, 0.3, length.out = 278), sd = 0.1)
   runs <- lapply(c("r02_splines", "r04_report_splines"), recorded_run, plan = california, out = out)
   write_table(effect, runs[[1]]$paths$location_effect)
@@ -154,8 +154,8 @@ test_that("the prior predictive figure has the shares of the simulated data sets
 
 # a run folder with everything that git holds, as described on the cluster
 complete_run <- function(plan, label, out) {
-  data <- load_data(plan$runs[[1]]$model$data)
-  terms <- c("Intercept", predictor_set(load_data("us"), "five"))
+  data <- data_of(plan)
+  terms <- c("Intercept", predictor_set(data_of(us), "five"))
   effects <- c(outer(unique(data$state), terms, function(state, term) sprintf("r_state[%d,%s]", state, term)))
   run <- recorded_run(plan, label, out, scores = scores_of(plan),
                       draws = some_draws(c(b_Intercept = 1, setNames(seq_along(effects) / 1000, effects))))

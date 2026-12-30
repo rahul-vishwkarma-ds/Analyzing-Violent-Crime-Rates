@@ -5,9 +5,17 @@
 
 plan_of <- function(name) read_plan(file.path(read_settings("paths")$experiments_dir, name))
 
+# The data of a plan. Each file is read once, when a test first asks for it: the tests need them many times.
+data_read <- new.env()
+data_of <- function(plan) {
+  name <- plan$runs[[1]]$model$data
+  if (is.null(data_read[[name]])) data_read[[name]] <- load_data(name)
+  data_read[[name]]
+}
+
 # Made-up scores of the communities of a plan. `better` is added to every score, on average.
 scores_of <- function(plan, better = 0, communities = 30) {
-  table <- load_data(plan$runs[[1]]$model$data)[seq_len(communities), ]
+  table <- data_of(plan)[seq_len(communities), ]
   withr::with_seed(1, {
     predicted <- 0.2 + 0.4 * table$rate
     data.frame(community = table$community, rate = table$rate, score = rnorm(communities, -4) + better,
