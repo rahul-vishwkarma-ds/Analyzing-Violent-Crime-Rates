@@ -1,14 +1,17 @@
 # Exports and S3 methods of crimebayes, written by hand.
 
+export(check_priors)
 export(clamp_rate)
 export(filter_correlated)
 export(load_data)
+export(model_spec)
 export(parse_changes)
 export(predictor_set)
 export(prepare_data)
 export(project_root)
 export(rank_predictors)
 export(read_settings)
+export(stan_priors)
 export(write_data)
 export(write_settings)
 

@@ -1,0 +1,181 @@
+# Tests of R/models.R: settings -> formula, family, priors and data for brms. Nothing is compiled or sampled.
+# reference/<saved fit>.{txt,rds} hold the priors in the Stan code and the Stan data of the six fits of
+# September 2026; archive/rerun_2026/scripts/extract_references.R made them.
+#   Rscript -e 'pkgload::load_all(quiet = TRUE); testthat::test_file("tests/testthat/test-models.R")'
+
+spec_with <- function(...) model_spec(read_settings("model", changes = list(...)))
+report_specs <- lapply(report_settings, function(changes) do.call(spec_with, changes))
+
+# the corrected models of California differ from the defaults by these priors
+california_with <- function(...) {
+  spec_with(data = "california", prior_intercept = "normal(-1, 1)", prior_b = "normal(0, 2)", ...)
+}
+no_location <- california_with()
+splines <- california_with(location = "splines")
+process <- california_with(location = "gaussian_process")
+
+reference <- function(model, type) {
+  file.path(project_root(), "tests", "testthat", "reference", paste0(model, ".", type))
+}
+
+# data for Stan as in the reference files: plain numbers, vectors and matrices
+plain <- function(data) {
+  lapply(unclass(data), function(x) if (length(dim(x)) == 2) matrix(as.vector(x), nrow(x)) else as.vector(x))
+}
+stan_data <- function(spec) {
+  plain(brms::standata(spec$formula, data = spec$data, family = spec$family, prior = spec$priors))
+}
+
+# the priors of a Stan code without spaces: "normal_lpdf(b|0,4)"
+priors_in <- function(spec) gsub("^lprior[+]=|;$", "", gsub(" ", "", stan_priors(spec)))
+
+for (model in names(report_settings)) {
+  test_that(paste("the report's settings give the priors of the saved fit", model), {
+    priors <- without_class_warning(stan_priors(report_specs[[model]]))
+    expect_identical(priors, readLines(reference(model, "txt")))
+  })
+}
+
+for (model in c("pooled_model5", "pooled_model10", "hierarchical_model", "gp_model")) {
+  test_that(paste("the report's settings give the Stan data of the saved fit", model), {
+    data <- without_class_warning(stan_data(report_specs[[model]]))
+    expect_equal(data, readRDS(reference(model, "rds")), tolerance = 1e-10)
+  })
+}
+
+test_that("the report's settings give the Stan data of the saved fit cs_model", {
+  now <- stan_data(report_specs$cs_model)
+  saved <- readRDS(reference("cs_model", "rds"))
+  splines <- c("Zs_1_1", "Zs_2_1")
+  expect_identical(names(now), names(saved))
+  expect_equal(now[setdiff(names(now), splines)], saved[setdiff(names(saved), splines)], tolerance = 1e-10)
+
+  # the original call on the original table, with the list of knots that mgcv does not use
+  old <- read.csv(file.path(project_root(), "archive", "rerun_2026", "data", "processed_data",
+                            "cleaned_california_spatial_data.csv"), encoding = "UTF-8")
+  knots <- list(lon_knots = quantile(old$Longitude_scaled, c(0.25, 0.5, 0.75)),
+                lat_knots = quantile(old$Latitude_scaled, c(0.25, 0.5, 0.75)))
+  original <- plain(brms::standata(
+    ViolentCrimesPerPop ~ s(Latitude_scaled, bs = "cs") + s(Longitude_scaled, bs = "cs") + PctKids2Par +
+      PctIlleg + PctFam2Par + racePctWhite + PctYoungKids2Par,
+    data = old, family = "beta", knots = knots))
+  expect_equal(now[splines], original[splines], tolerance = 1e-10)
+
+  # The splines "cs" of mgcv take the eigenvectors of a double eigenvalue as the linear algebra library gives
+  # them. Another library may give others, to the same call: then the saved columns cannot be compared.
+  skip_if_not(isTRUE(all.equal(original[splines], saved[splines], tolerance = 1e-10)),
+              "the original call gives other spline columns on this computer than in the saved fit")
+  expect_equal(now[splines], saved[splines], tolerance = 1e-10)
+})
+
+test_that("the zero-one-inflated model sees the published zeros and ones, which the saved fit did not", {
+  now <- stan_data(report_specs$zoi_model_5)
+  saved <- readRDS(reference("zoi_model_5", "rds"))
+  expect_equal(c(sum(now$Y == 0), sum(now$Y == 1)), c(10, 44))
+  expect_equal(c(sum(saved$Y == 0), sum(saved$Y == 1)), c(0, 0))
+  expect_equal(clamp_rate(now$Y), saved$Y, tolerance = 1e-12)
+  now$Y <- saved$Y <- NULL
+  expect_equal(now, saved, tolerance = 1e-10)
+})
+
+test_that("the data of a model keep name, state and published rate next to the rate of the response", {
+  published <- load_data("us")$rate
+  beta <- spec_with()$data
+  expect_identical(names(beta), c("community", "state", "published_rate", "rate",
+                                  predictor_set(load_data("us"), "five")))
+  expect_identical(beta$published_rate, published)
+  expect_identical(beta$rate, clamp_rate(published, read_settings("data")$clamp_epsilon))
+  expect_identical(report_specs$zoi_model_5$data$rate, published)
+})
+
+test_that("the corrected US models have the planned priors", {
+  pooled <- c("normal_lpdf(b|0,4)", "normal_lpdf(Intercept|-1.4,1)", "gamma_lpdf(phi|2,0.1)")
+  states <- c("exponential_lpdf(sd_1|3)", "lkj_corr_cholesky_lpdf(L_1|1)")
+  # intercepts of precision, zoi and coi: the defaults of brms, as in the report
+  varying <- c("normal_lpdf(b_phi|0,2)", "student_t_lpdf(Intercept_phi|3,0,2.5)")
+  zero_one <- c("normal_lpdf(b_zoi|0,2)", "logistic_lpdf(Intercept_zoi|0,1)",
+                "normal_lpdf(b_coi|0,2)", "logistic_lpdf(Intercept_coi|0,1)")
+  expect_setequal(priors_in(spec_with()), pooled)
+  expect_setequal(priors_in(spec_with(precision = "by_predictors")), c(pooled[1:2], varying))
+  expect_setequal(priors_in(spec_with(state_effects = TRUE)), c(pooled, states))
+  expect_setequal(priors_in(spec_with(response = "zero_one_inflated_beta", precision = "by_predictors",
+                                      state_effects = TRUE)),
+                  c(pooled[1:2], varying, zero_one, states))
+})
+
+test_that("the corrected California models share the priors for intercept, coefficients and precision", {
+  shared <- c("normal_lpdf(b|0,2)", "normal_lpdf(Intercept|-1,1)", "gamma_lpdf(phi|2,0.1)")
+  expect_setequal(priors_in(no_location), shared)
+  expect_setequal(priors_in(splines), c(shared, "exponential_lpdf(sds_1|1)", "exponential_lpdf(sds_2|1)"))
+  expect_setequal(priors_in(process), c(shared, "exponential_lpdf(sdgp_1|1)",
+                                        "inv_gamma_lpdf(lscale_1[1][1]|1.256,0.258)"))
+})
+
+test_that("the corrected process works on kilometres east and north, not on scaled axes", {
+  california <- load_data("california")
+  data <- stan_data(process)
+  expect_equal(data$Xgp_1, unname(as.matrix(california[c("east", "north")])), tolerance = 1e-12)
+  expect_null(data$dmax_1)   # brms divides by the largest distance if it scales
+  expect_match(paste(deparse(process$formula$formula), collapse = " "), "gp(east, north, scale = FALSE)",
+               fixed = TRUE)
+})
+
+test_that("the corrected splines have a direction each, with one column less than knots", {
+  data <- stan_data(splines)
+  expect_equal(dim(data$Zs_1_1), c(278, 9))
+  expect_equal(dim(data$Zs_2_1), c(278, 9))
+  expect_equal(ncol(data$Xs), 0)   # "cs" also shrinks the straight line, so that nothing is left outside
+  terms <- paste(deparse(splines$formula$formula), collapse = " ")
+  expect_match(terms, "s(east, bs = \"cs\", k = 10) + s(north, bs = \"cs\", k = 10)", fixed = TRUE)
+  expect_equal(ncol(stan_data(california_with(location = "splines", spline_knots = 6))$Zs_1_1), 5)
+})
+
+test_that("the California models have the predictors that were chosen on the US data", {
+  chosen <- predictor_set(load_data("us"), "filtered")
+  expect_equal(stan_data(california_with(predictors = "filtered"))$X,
+               unname(cbind(1, as.matrix(load_data("california")[chosen]))))
+})
+
+test_that("location needs the positions of California", {
+  expect_error(spec_with(location = "splines"), "location.*california")
+})
+
+test_that("a formula does not carry the tables along into every saved fit", {
+  expect_lt(length(serialize(process$formula, NULL)), 1e5)
+})
+
+test_that("check_priors stops if brms ignores the prior of the length scale", {
+  # what the report did: a prior for the class, where brms has a default for the single parameter
+  wanted <- california_with(location = "gaussian_process", prior_lscale = "exponential(2)")
+  expect_length(check_priors(wanted), 0)
+  ignored <- wanted
+  of_lscale <- ignored$priors$class == "lscale"
+  ignored$priors <- ignored$priors[!of_lscale, ] + brms::set_prior("exponential(2)", class = "lscale")
+  message <- conditionMessage(expect_error(without_class_warning(check_priors(ignored))))
+  expect_match(message, "prior_lscale = exponential(2)", fixed = TRUE)
+  expect_match(message, "inv_gamma", fixed = TRUE)   # and says what the code has instead
+  expect_no_match(message, "prior_sdgp")
+})
+
+test_that("check_priors names every prior that is missing or has another distribution", {
+  spec <- splines
+  spec$priors <- spec$priors[!spec$priors$class %in% c("sds", "phi"), ]
+  message <- conditionMessage(expect_error(check_priors(spec)))
+  expect_match(message, "prior_sds")
+  expect_match(message, "prior_phi")
+  expect_no_match(message, "prior_intercept")
+  # "inv_gamma(2, 0.1)" contains "gamma(2, 0.1)"
+  spec <- no_location
+  spec$priors$prior[spec$priors$class == "phi"] <- "inv_gamma(2, 0.1)"
+  expect_error(check_priors(spec), "prior_phi = gamma\\(2, 0.1\\)")
+})
+
+test_that("check_priors accepts the models of the report and notes its one prior that brms does not use", {
+  for (spec in c(report_specs[names(report_specs) != "gp_model"], list(no_location, splines, process))) {
+    expect_length(check_priors(spec), 0)
+  }
+  note <- without_class_warning(check_priors(report_specs$gp_model))
+  expect_length(note, 1)
+  expect_match(note, "prior_lscale = exponential(2)", fixed = TRUE)
+  expect_match(note, "1.494197, 0.056607", fixed = TRUE)
+})

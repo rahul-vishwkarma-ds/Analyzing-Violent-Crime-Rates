@@ -1,0 +1,5 @@
+lprior += normal_lpdf(b | 0, 2);
+lprior += normal_lpdf(Intercept | -1, 0.1);
+lprior += exponential_lpdf(sdgp_1 | 8);
+lprior += inv_gamma_lpdf(lscale_1[1][1] | 1.494197, 0.056607);
+lprior += gamma_lpdf(phi | 2, 0.4);
