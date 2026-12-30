@@ -618,7 +618,8 @@ test_that("an evaluation that breaks off leaves the run unevaluated", {
 test_that("fold scores stand next to the others, with the folds and the seed", {
   asked <- NULL
   without_scoring(kfold_run = function(fit, spec, folds, seed, evaluation, sampling, cores, save_in) {
-    asked <<- list(folds = folds, seed = seed, iter = sampling$iter, cores = cores)
+    asked <<- list(folds = folds, seed = seed, iter = sampling$iter, cores = cores,
+                   save_in = basename(save_in))
     dir.create(save_in)
     transform(five_scores(score = 1:5), pareto_k = NA, refitted = TRUE) |>
       structure(refits = refit_record(1:3, attempt = c(2, 2, 1), c(TRUE, FALSE, TRUE)))
@@ -626,7 +627,7 @@ test_that("fold scores stand next to the others, with the folds and the seed", {
   run <- evaluate_run(fitted_folder())
   expect_null(run$metrics_kfold)
   run <- evaluate_kfold(run, cores = 8)
-  expect_equal(asked, list(folds = 10, seed = 42, iter = 4000, cores = 8))
+  expect_equal(asked, list(folds = 10, seed = 42, iter = 4000, cores = 8, save_in = "refits_kfold"))
   expect_equal(run$metrics$score, -20)
   expect_equal(run$metrics_kfold$score, 15)
   expect_equal(run$metrics_kfold[c("folds", "seed", "refits_second_attempt", "refits_not_converged",
