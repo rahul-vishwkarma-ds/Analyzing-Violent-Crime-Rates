@@ -109,12 +109,24 @@ test_that("the original positions and their scaled axes are those of the archive
   expect_lt(max(abs(california$longitude_original_scaled - old$Longitude_scaled)), 1e-12)
 })
 
-test_that("only the twelve listed positions differ from the coordinate file", {
+test_that("only the six wrong positions differ from the coordinate file, and the record names all twelve", {
   positions <- community_positions(raw_dir, california$community)
   changed <- positions$latitude != positions$latitude_original |
     positions$longitude != positions$longitude_original
   expect_setequal(california$community[changed], wrong_in_source)
   expect_setequal(prepared$info$corrected_coordinates, c(wrong_in_source, missing_in_source))
+})
+
+test_that("the corrections state how far off the wrong positions were, as great-circle distances", {
+  corrections <- read_corrections(raw_dir)
+  corrections <- corrections[match(wrong_in_source, corrections$community), ]
+  stated <- as.numeric(sub(".* ([0-9]+) km off$", "\\1", corrections$reason))
+  positions <- community_positions(raw_dir, california$community)
+  positions <- positions[match(wrong_in_source, california$community), ] * pi / 180
+  # spherical law of cosines, with the mean radius of the earth
+  angle <- with(positions, acos(sin(latitude) * sin(latitude_original) + cos(latitude) *
+                                  cos(latitude_original) * cos(longitude - longitude_original)))
+  expect_equal(stated, round(6371 * angle))
 })
 
 test_that("east and north are hundreds of kilometres from the origin of the settings", {

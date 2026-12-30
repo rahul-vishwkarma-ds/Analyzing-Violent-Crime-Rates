@@ -60,3 +60,16 @@ test_that("filtered is the five best of the ranking among the predictors that st
 test_that("there are only the three sets", {
   expect_error(predictor_set(us, "seven"), "should be one of")
 })
+
+test_that("the sets are those of the US: a table with positions stops", {
+  california <- load_data("california")
+  expect_error(rank_predictors(california), "California table.*load_data\\(\"us\"\\)")
+  expect_error(filter_correlated(california), "California table")
+  for (set in c("five", "ten", "filtered")) expect_error(predictor_set(california, set), "California table")
+})
+
+test_that("a set with too few predictors stops instead of being filled with NA", {
+  small <- us[c("rate", "state", "community", "PctIlleg", "racePctWhite", "PctKids2Par")]
+  expect_error(predictor_set(small, "five"), "'five' needs 5 predictors, but only 3 are left")
+  expect_error(predictor_set(us, "filtered", cutoff = 0.05), "'filtered' needs 5 predictors")
+})

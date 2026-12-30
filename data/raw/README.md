@@ -23,7 +23,7 @@ The data set combines the US Census of 1990, the police survey LEMAS of 1990 and
   were set to 1. So the 44 rates of 1 are cut-off values, not equal rates. 10 rates are 0.
 - **Communities left out.** The same file says that states counted rape differently, and that communities with a
   missing value for rape are not in the data, many of them from the Midwest.
-- **Six wrong positions** in `cal_cities_lat_long.csv`, 58 to 540 km from the place: Los Altos, Cypress,
+- **Six wrong positions** in `cal_cities_lat_long.csv`, 58 to 536 km from the place: Los Altos, Cypress,
   Seaside, Corcoran, Thousand Oaks and Moorpark. The corrections are the internal points of the US Census
   Gazetteer 2020 (`2020_gaz_place_06.txt`).
 - **Six missing positions**: Danville, Paradise, Los Gatos, Hillsborough, Apple Valley and Benicia have none in

@@ -1,0 +1,2 @@
+# The records hold MD5 sums of the data files: git must not change their line endings, not even on Windows
+data/** -text

@@ -120,6 +120,14 @@ prepare_data <- function(settings, raw_dir = read_settings("paths")$raw_dir) {
   list(us = us, california = california, info = info)
 }
 
+# Calls write(file) with `path` opened as a binary file. Opened as text, as write.csv does by itself, every line
+# would end in \r\n on Windows, whatever `eol` says, and the same tables would have other MD5 sums there.
+with_file <- function(path, write) {
+  file <- file(path, "wb")
+  on.exit(close(file))
+  write(file)
+}
+
 # write.csv keeps 15 digits, which not every number survives: those get 17
 write_table <- function(table, path) {
   real <- vapply(table, is.double, logical(1))
@@ -129,7 +137,9 @@ write_table <- function(table, path) {
     text[changed] <- sprintf("%.17g", x[changed])
     text
   })
-  write.csv(table, path, row.names = FALSE, quote = which(names(table) == "community"))
+  with_file(path, function(file) {
+    write.csv(table, file, row.names = FALSE, quote = which(names(table) == "community"))
+  })
 }
 
 #' Write what prepare_data() returned: us.csv, california.csv and preparation_info.json.
@@ -138,8 +148,9 @@ write_data <- function(prepared, processed_dir) {
   for (name in c("us", "california")) {
     write_table(prepared[[name]], file.path(processed_dir, paste0(name, ".csv")))
   }
-  jsonlite::write_json(prepared$info, file.path(processed_dir, RECORD_FILE), auto_unbox = TRUE,
-                       pretty = TRUE, digits = NA)
+  with_file(file.path(processed_dir, RECORD_FILE), function(file) {
+    jsonlite::write_json(prepared$info, file, auto_unbox = TRUE, pretty = TRUE, digits = NA)
+  })
 }
 
 # What differs between the record of a preparation and configs/data.yaml and the raw files of today
