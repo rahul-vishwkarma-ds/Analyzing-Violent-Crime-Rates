@@ -199,8 +199,16 @@ test_that("check_priors names every prior that is missing or has another distrib
 })
 
 test_that("check_priors accepts the models of the report and notes its one prior that brms does not use", {
-  for (spec in report_specs[names(report_specs) != "gp_model"]) expect_length(check_priors(spec), 0)
-  note <- without_class_warning(check_priors(report_specs$gp_model))
+  # the first tests show that the Stan code of these models has the priors in the reference files, and to
+  # generate it again takes seconds
+  notes <- lapply(names(report_specs), function(model) {
+    local_mocked_bindings(stan_priors = function(spec) readLines(reference(model, "txt")),
+                          .package = "crimebayes")
+    check_priors(report_specs[[model]])
+  })
+  names(notes) <- names(report_specs)
+  expect_equal(unique(lengths(notes[names(notes) != "gp_model"])), 0)
+  note <- notes$gp_model
   expect_length(note, 1)
   expect_match(note, "prior_lscale = exponential(2)", fixed = TRUE)
   expect_match(note, "1.494197, 0.056607", fixed = TRUE)

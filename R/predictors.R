@@ -19,8 +19,10 @@ candidate_predictors <- function(us) {
 #' published, is regressed on this predictor alone.
 rank_predictors <- function(us) {
   predictors <- candidate_predictors(us)
-  # for a numeric target, this is what filterVarImp computes
-  score <- caret::filterVarImp(x = us[predictors], y = us$rate)[[1]]
+  # the t value from the correlation: what caret::filterVarImp(), used in the report, gets from a regression
+  # for each predictor, but in a hundredth of the time. Every model needs the ranking.
+  r <- as.vector(cor(us[predictors], us$rate))
+  score <- abs(r) * sqrt((nrow(us) - 2) / (1 - r^2))
   best <- order(score, decreasing = TRUE)
   data.frame(predictor = predictors[best], score = score[best])
 }
